@@ -59,6 +59,8 @@ pub enum Kind {
 const ASK_AGAIN_S: f64 = 10.0;
 /// A model loads in minutes even from a slow disk: one still loading after half an hour never will.
 const LOADING_LIMIT_S: f64 = 1800.0;
+/// Systems take two presses within 0.5 s for a double-click; a quick second press by hand came after 0.62 s.
+const SECOND_PRESS_S: f64 = 0.8;
 
 /// Speak's choice of the English accent, which `params` leave out where it does not apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,7 +155,17 @@ pub struct QueueState {
     open_row: Option<u64>,
     /// The last item the player played; `None` is before the first item.
     pub cursor: Option<u64>,
+    /// The last press on a button that Stop can take the place of.
+    start_pressed: Option<StartPress>,
     pub(super) play_req: Option<listen::PlayReq>,
+}
+
+#[derive(Clone, Copy)]
+struct StartPress {
+    /// The row of the Queue tab; `None` is Generate in Speak.
+    row: Option<u64>,
+    /// On the app clock.
+    at: f64,
 }
 
 /// The item that waits for a model, on the app clock.
@@ -189,6 +201,7 @@ impl Default for QueueState {
             menu: None,
             open_row: None,
             cursor: None,
+            start_pressed: None,
             play_req: None,
         }
     }
@@ -434,6 +447,7 @@ impl QueueState {
             menu: None,
             open_row: None,
             cursor,
+            start_pressed: self.start_pressed,
             play_req: None,
         };
     }
@@ -598,7 +612,9 @@ pub fn add(s: &mut AppState, new: New) -> u64 {
 }
 
 pub(super) fn say_added(s: &mut AppState) {
-    shell::toast(s, Tone::Neutral, tf("queue.added", &[("n", &waiting(s).len())]));
+    let added = tf("queue.added", &[("n", &waiting(s).len())]);
+    let said = std::iter::once(added).chain(view::paused_note(s)).collect::<Vec<_>>().join(" ");
+    shell::toast(s, Tone::Neutral, said);
 }
 
 /// The queue plays only texts, so nothing else keeps a text from being the next to play.
@@ -624,6 +640,15 @@ pub fn retry_failed(s: &mut AppState) {
     for id in failed {
         retry(s, id);
     }
+}
+
+pub(super) fn start_pressed(s: &mut AppState, row: Option<u64>) {
+    s.queue.start_pressed = Some(StartPress { row, at: shell::clock_now(s) });
+}
+
+/// The press on Stop was meant for the button that was there a moment ago.
+pub(super) fn stop_too_soon(s: &AppState, row: Option<u64>) -> bool {
+    s.queue.start_pressed.is_some_and(|press| press.row == row && shell::clock_now(s) - press.at < SECOND_PRESS_S)
 }
 
 /// The queue starts nothing now, however many items wait.
@@ -1322,6 +1347,19 @@ mod run_tests {
         s.api.line = vec![LineItem { state: LineState::Running, method: "book.resume".into(), ..job(2, 3.0) }];
         s.queue.goes_on(id, "dracula");
         assert_eq!((status(&s, id), open(&s), s.queue.items.len()), (Status::Running, 1, 1));
+    }
+
+    #[test]
+    fn the_message_of_a_paused_queue_is_two_sentences_in_every_language() {
+        for lang in crate::i18n::Lang::ALL {
+            crate::i18n::set_for_thread(lang);
+            let mut s = ready();
+            s.queue.set_paused(true);
+            add(&mut s, new("a"));
+            let said = &s.shell.toasts.last().unwrap().text;
+            let added = said.strip_suffix(&t("queue.paused_note")).unwrap().trim_end();
+            assert!(added.ends_with(['.', '。', '।']), "{lang:?}: {said}");
+        }
     }
 
     #[test]

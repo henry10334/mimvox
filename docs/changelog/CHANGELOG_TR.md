@@ -204,6 +204,13 @@
   gönderdiği iş artık Mimvox meşgul olduğu için reddedilmiyor, sizin işlerinizle aynı kuyrukta bekliyor. **Kuyruk**
   sekmesinde görünür, orada onu kaldırabilir veya durdurabilirsiniz; yeniden başlatmadan sonra da devam eder. Programlar
   bunu `/rpc` içinde `"queue": true` ile ister.
+* **Oluştur'a ikinci kez basmak konuşmayı durdurmuyor:** Konuşma sekmesinde **Oluştur** düğmesinin yerine **Durdur**
+  gelir; bu yüzden **Oluştur** düğmesine çift tıklamak konuşmayı başlatıp hemen durduruyordu. Mimvox artık **Oluştur**
+  düğmesinden hemen sonraki ilk anda **Durdur** düğmesine basılmasını yok sayıyor.
+* **Bütün bir kitabı başka bir sesle yeniden okuma:** bitmiş veya duraklatılmış bir kitap için başka bir ses seçin; **12
+  bölümün tümünü yeniden oku**, okunmuş bölümleri şimdi seçili seslerle yeniden okur. 0.9.0'dan beri uygulamada buna
+  ulaşılamıyordu ve her bölümün ayrı ayrı yeniden okunması gerekiyordu. Kitabın bir sesi silinmişse veya
+  kullanılamıyorsa bölümler yeniden okunurken artık kaybolmaz: Mimvox önce bunu denetler ve eski dosyaları korur.
 
 ## 0.13.3
 

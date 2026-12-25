@@ -521,6 +521,12 @@ fn not_made(s: &mut AppState, a: &Active, e: &EngineError) {
     shell::toast(s, Tone::Danger, why);
 }
 
+fn press_stop(s: &mut AppState) {
+    if !queue::stop_too_soon(s, None) {
+        cancel(s);
+    }
+}
+
 pub fn cancel(s: &mut AppState) {
     let Gen::Active(a) = &mut s.speak.gen_ else { return };
     let Some(job) = a.job.clone() else {
@@ -1272,7 +1278,9 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                         .on_press(generate)
                         .build(p),
                 )
-                .child(Button::new(t("speak.stop")).large().icon(&icons::STOP).key("stop").on_press(cancel).build(p));
+                .child(
+                    Button::new(t("speak.stop")).large().icon(&icons::STOP).key("stop").on_press(press_stop).build(p),
+                );
             col().key("bar-active").w_full().gap(12.0).child(info).child(controls)
         }
         _ => {
@@ -1319,14 +1327,17 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                     .child(text(t("speak.no_voice")).font(ty::LABEL).color(p.text))
                     .child(text(block.clone().unwrap_or_default()).font(ty::CAPTION).color(p.warn).wrap()),
             };
-            let go = if queue::open(s) > 0 { t("speak.add_to_queue") } else { t("speak.generate") };
+            let go = if queue::waits_turn(s) { t("speak.add_to_queue") } else { t("speak.generate") };
             let go = Button::new(go)
                 .primary()
                 .large()
                 .icon(&icons::SPARKLE)
                 .key("generate")
                 .disabled(empty || block.is_some())
-                .on_press(generate)
+                .on_press(|s| {
+                    queue::start_pressed(s, None);
+                    generate(s);
+                })
                 .build(p);
             let mut r =
                 row().key("bar-idle").w_full().gap(20.0).center_y().child(col().grow(1.0).min_w(0.0).child(voice_line));
@@ -3453,6 +3464,48 @@ mod queue_tests {
     }
 
     #[test]
+    fn a_second_press_on_generate_does_not_stop_the_text() {
+        use rune::runtime::{Env, Runtime};
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let text = rune::text::TextSystem::new(&[crate::NOTO_REGULAR, crate::NOTO_BOLD], ("Noto Sans", "Noto Sans"));
+        let mut rt = Runtime::with_text(typed(), crate::ui::view, (1040.0, 620.0), Env::new(true, 1.0), text);
+        let middle = |rt: &Runtime<AppState>, key: &str| {
+            let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            let [left, top, w, h] = button.rect;
+            (left + w / 2.0, top + h / 2.0)
+        };
+        let press = |rt: &mut Runtime<AppState>, (x, y), at| {
+            rt.state.shell.now = at;
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            queue::pump(&mut rt.state);
+            rt.settle_all();
+            rt.frame(0.1);
+            rt.state.queue.items[0].status
+        };
+        rt.frame(0.0);
+        let generate = middle(&rt, "generate");
+        assert_eq!(press(&mut rt, generate, 10.0), queue::Status::Running);
+        let Gen::Active(a) = &mut rt.state.speak.gen_ else { panic!() };
+        a.job = Some("job-1".into());
+        assert_eq!(press(&mut rt, generate, 10.62), queue::Status::Running);
+        assert_eq!(press(&mut rt, generate, 10.9), queue::Status::Stopped, "Stop is where Generate was");
+    }
+
+    #[test]
+    fn stop_works_at_once_after_a_text_added_with_the_keyboard() {
+        let mut s = typed();
+        generate(&mut s);
+        queue::pump(&mut s);
+        let Gen::Active(a) = &mut s.speak.gen_ else { panic!() };
+        a.job = Some("job-1".into());
+        press_stop(&mut s);
+        assert_eq!(s.queue.items[0].status, queue::Status::Stopped);
+    }
+
+    #[test]
     fn a_held_ctrl_enter_adds_the_text_once() {
         use rune::runtime::{Env, Runtime};
         let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
@@ -3490,6 +3543,60 @@ mod queue_tests {
         assert!(!s.speak.is_generating());
         let texts = crate::ui::language_tests::texts(s);
         assert!(texts.contains(&t("speak.add_to_queue")) && !texts.contains(&t("speak.generate")));
+    }
+
+    #[test]
+    fn generate_on_an_empty_paused_queue_says_that_the_text_waits() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for paused in [false, true] {
+            let drawn = || {
+                let mut s = typed();
+                s.queue.set_paused(paused);
+                s
+            };
+            let texts = crate::ui::language_tests::texts(drawn());
+            assert_eq!(texts.contains(&t("speak.add_to_queue")), paused);
+            assert_eq!(texts.contains(&t("speak.generate")), !paused);
+            let mut s = drawn();
+            generate(&mut s);
+            assert_eq!(queue::pump(&mut s), !paused);
+            let added = format!("{} {}", tf("queue.added", &[("n", &1)]), t("queue.paused_note"));
+            let said: Vec<_> = s.shell.toasts.iter().map(|toast| toast.text.clone()).collect();
+            assert_eq!(said, if paused { vec![added] } else { vec![] });
+        }
+    }
+
+    #[test]
+    fn a_job_of_another_program_that_waits_or_runs_makes_a_text_wait() {
+        use mimvox_api::LineState;
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (state, paused, waiting) in
+            [(LineState::Waiting, false, 2), (LineState::Running, false, 1), (LineState::Waiting, true, 2)]
+        {
+            let drawn = || {
+                let mut s = typed();
+                s.queue.set_paused(paused);
+                s.api.line = vec![queue::view::demo_job("queue-1", "tts.generate", "a", 1.0, state.clone())];
+                s
+            };
+            let texts = crate::ui::language_tests::texts(drawn());
+            assert!(texts.contains(&t("speak.add_to_queue")) && !texts.contains(&t("speak.generate")), "{state:?}");
+            let mut s = drawn();
+            generate(&mut s);
+            let added = tf("queue.added", &[("n", &waiting)]);
+            let said = if paused { format!("{added} {}", t("queue.paused_note")) } else { added };
+            assert_eq!(s.shell.toasts.last().unwrap().text, said, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_added_to_a_queue_that_paused_itself_says_why() {
+        crate::i18n::set_for_thread(crate::i18n::Lang::En);
+        let mut s = AppState::default();
+        scene_paused_memory(&mut s);
+        let why = s.queue.paused_why().unwrap().to_owned();
+        generate(&mut s);
+        assert!(s.shell.toasts.last().unwrap().text.ends_with(&tf("queue.paused_why", &[("why", &why)])));
     }
 
     #[test]

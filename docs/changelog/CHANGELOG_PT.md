@@ -206,6 +206,14 @@
   assistente de IA agora espera na mesma fila que as suas, em vez de ser recusada porque o Mimvox está ocupado. Ela
   aparece na aba **Fila**, onde você pode removê-la ou pará-la, e continua depois de reiniciar. Os programas pedem isso
   com `"queue": true` em `/rpc`.
+* **Um segundo clique em Gerar não para a fala:** em Falar, **Parar** ocupa o lugar de **Gerar**, então um clique duplo
+  em **Gerar** iniciava a fala e a parava na hora. Agora o Mimvox ignora um clique em **Parar** no primeiro instante
+  depois de **Gerar**.
+* **Um livro inteiro de novo com outra voz:** escolha outra voz para um livro concluído ou pausado, e **Ler todos os 12
+  capítulos de novo** lê de novo os capítulos já lidos com as vozes escolhidas agora. Desde a 0.9.0 não era possível
+  chegar a isso no aplicativo, e cada capítulo tinha de ser lido de novo separadamente. Ler capítulos de novo não faz
+  mais com que se percam quando uma voz do livro foi excluída ou não pode ser usada: o Mimvox agora verifica isso antes
+  e mantém os arquivos antigos.
 
 ## 0.13.3
 

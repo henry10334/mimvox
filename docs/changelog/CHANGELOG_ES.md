@@ -209,6 +209,14 @@
   IA ahora espera en la misma cola que los tuyos, en vez de rechazarse porque Mimvox está ocupado. Aparece en la pestaña
   **Cola**, donde puedes quitarlo o detenerlo, y sigue adelante después de reiniciar. Los programas lo piden con
   `"queue": true` en `/rpc`.
+* **Pulsar Generar dos veces no detiene la voz:** en Hablar, **Detener** ocupa el lugar de **Generar**, así que un doble
+  clic en **Generar** iniciaba la voz y la detenía enseguida. Ahora Mimvox ignora una pulsación en **Detener** en el
+  primer instante después de **Generar**.
+* **Un libro entero de nuevo con otra voz:** elija otra voz para un libro terminado o en pausa y **Volver a leer los 12
+  capítulos** vuelve a leer los capítulos ya leídos con las voces elegidas ahora. Desde la 0.9.0 no se podía llegar a
+  esto en la aplicación, y había que volver a leer cada capítulo por separado. Al volver a leer capítulos ya no se
+  pierden si una voz del libro se eliminó o no se puede usar: Mimvox lo comprueba antes y conserva los archivos
+  anteriores.
 
 ## 0.13.3
 
