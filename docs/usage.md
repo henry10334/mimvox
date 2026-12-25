@@ -303,8 +303,11 @@ knob, and seeking is off.
 The **API** section lets scripts and other programs on your computer (or your local network) use Mimvox over HTTP while
 the app is open: generate speech, list voices, call any engine method. It is off by default and stops when the app
 closes. The app serves it with its own engine, so what the app does and what the API asks share one engine and wait
-for each other (a generation the API asks for while one runs is refused as busy; a text in the app's
-[queue](#the-queue) waits).
+for each other. A job sent to the API with `"queue": true` waits for its turn while something else is being made;
+without it, the API refuses it as busy. Speech and transcription through `/v1` always wait. What was added first goes
+first, in the app's [queue](#the-queue) or through the API, and **Pause queue** holds both. What waits in the API's
+queue comes back when the app starts again, and a job that was being made starts from the beginning, see
+[Jobs of other programs in the queue](#jobs-of-other-programs-in-the-queue).
 
 ![Settings with the API turned on](screenshots/usage-settings-api.png)
 
@@ -554,10 +557,13 @@ The tools:
 | `export_subtitles` | timed lines (given, or a file transcribed first) saved as an SRT, WebVTT or SBV subtitle file, to upload to YouTube or open in a player |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
 | `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
-| `job_status`, `wait_job` | long jobs (books, training), with progress |
+| `job_status`, `wait_job`, `cancel_job` | long jobs (books, training), with progress; what waits in the queue, and taking a job out of it |
 | `upload_file`, `download_file` | files to and from the computer that runs Mimvox |
 | `engine_call` | every other engine method, except adding [another computer](#more-computers-for-the-same-work) or turning one on: only you can do that |
 
+- **Several things in a row.** While Mimvox makes one thing, the next ones the assistant asks for wait in a queue and
+  start by themselves, so you can ask for a book, three texts and a new voice at once. They show in the
+  [Queue tab](#jobs-of-other-programs-in-the-queue) and go on after Mimvox restarts.
 - **Token.** On this computer `mimvox-mcp` finds the API's token by itself (`api/token` in your data folder), so
   **Require token** may be on. For another address, or a token kept elsewhere, give it as an environment variable:
   `"env": { "MIMVOX_API_TOKEN": "<token>" }` in the JSON above, or `-e MIMVOX_API_TOKEN=<token>` before `--` with
@@ -1195,7 +1201,8 @@ The tab shows the texts in three sections:
 A book has the label **Book** and its own buttons, see [Books in the queue](#books-in-the-queue). A job from Edit has the
 label **Edit**, see [Edit jobs in the queue](#edit-jobs-in-the-queue). A training has the label **Train**, see
 [Trainings in the queue](#trainings-in-the-queue). A take from Design has the label **Design**, see
-[Design takes in the queue](#design-takes-in-the-queue).
+[Design takes in the queue](#design-takes-in-the-queue). A job that another program put in line has the note *From the
+API*, see [Jobs of other programs in the queue](#jobs-of-other-programs-in-the-queue).
 
 Some of these buttons are only an icon; point at one to see its name.
 
@@ -1206,7 +1213,7 @@ Some of these buttons are only an icon; point at one to see its name.
   stays.
 - **Export as…** and **Show in folder** do the same as in [Results](#results-and-export).
 - **Click the text** of a row to read all of it, and again to close it. One row is open at a time.
-- **Make next** moves a waiting item to the first place.
+- **Make next** moves a waiting item before your other items.
 - **Open in Speak** puts the item's text, voice, language, model and other settings into Speak; the item stays in the
   queue as it is. **Undo** brings back the text that was in Speak. If the voice was deleted, or Commercial mode does not
   allow it, Speak keeps the voice it has and says so.
@@ -1224,9 +1231,9 @@ Some of these buttons are only an icon; point at one to see its name.
   the item's row, at the top of the tab and in Speak. The queue goes on when you press **Resume queue**, for example
   after closing other programs, or when you remove that item or give it another model. If you had paused the queue
   yourself, it stays paused until you press **Resume queue**.
-- **Work that is already running goes first**, such as a check of a file or a job of another program. The queue waits,
-  and a line at the top of the tab says for what, also while the speech models load (not while the queue is paused). It
-  goes on by itself afterwards.
+- **Work that is already running goes first**, such as a check of a file or a job another program started without the
+  queue. The queue waits, and a line at the top of the tab says for what, also while the speech models load (not while
+  the queue is paused). It goes on by itself afterwards.
 - **To start other work while items wait**, such as moving the data folder or a change in Modules, press **Pause
   queue**: the work can start when the item being made is done. Otherwise the next item starts first. Press **Resume
   queue** once the work runs, and the queue goes on after it.
@@ -1260,7 +1267,8 @@ and add it again.
 - **A cancelled or failed book** goes to Finished. **Try again** puts it at the end of the queue, and it goes on after the
   chapters that are read already.
 - **A book started by another program**, through the [API](#settings-the-local-api) or MCP, gets a row once it is read,
-  and can be paused there. It never waits in the queue.
+  and can be paused there. Before that it can wait like any other
+  [job of another program](#jobs-of-other-programs-in-the-queue).
 - **The button with an arrow** opens the book on the Book screen, also a finished one.
 - **Remove** takes the book off this list only. The book and its files stay in **Your books**.
 - **After a restart** a book that waited still waits, and one that was being read is *Interrupted*: press **Resume**.
@@ -1368,6 +1376,24 @@ the next take at once; the takes that wait are listed under the button, each wit
   makes it from its beginning.
 - **Commercial mode:** a take is made in the mode that is on when its turn comes. When that mode does not allow its model,
   the take fails, and its row says why.
+
+#### Jobs of other programs in the queue
+
+A program that uses the [API](#settings-the-local-api) can put its jobs in line instead of being told that Mimvox is
+busy. They show in the Queue tab among your own items, with a label for the kind of work, the start of the text or the
+name of the file, the voice, and the note *From the API*.
+
+- **One order for all:** what was added first is made first, whoever added it. **Make next** moves an item before your
+  other items, but not before another program's job that is older than all of them.
+- **Remove** takes a waiting job out, and **Stop** ends the one being made. The program is told. There is nothing else to
+  press on such a row, and it leaves the list when the job ends.
+- **Pause queue** holds these jobs too.
+- **The time left** at the top of the tab does not show while there are such jobs: how long they take is not known.
+- **After a restart** these jobs are still in the queue, in their places, and go on by themselves, unless the queue is
+  paused. One that was being made is made again from its beginning; after three crashes it leaves the list. A book or a
+  training that had begun is paused instead, see [Books in the queue](#books-in-the-queue) and
+  [Trainings in the queue](#trainings-in-the-queue).
+- **A book, a training or a search for who speaks** that another program started gets a row like your own once it runs.
 
 #### Changing a text
 
@@ -2043,12 +2069,14 @@ Everything the app makes lives in one folder (the one you chose during setup; se
                                  your recordings) until their rows are removed, and whether it is paused
   queue-books/                   the texts of the books, and of the searches for speakers, that wait in the queue
   queue.unreadable.json          a queue file the app could not read, kept aside
+  api-queue.json                 the queue of the API: the jobs with their texts and settings
+  api-queue.unreadable.json      a file of that queue which could not be read, kept aside
   settings.json                  your app settings (microphone, last choices, "Save as" format, "Remove background music",
                                  the API section)
   receivers.json                 the other computers that help this one, with their codes
   receiver.json                  this computer's own code, for when it helps another one
   cards/                         working files of a second graphics card
-  api/token, api/uploads/        the local API's token and the files sent to it (uploads go after 24 hours)
+  api/token, api/uploads/        the local API's token and the files sent to it (they go after 24 hours, unless a job waits for them)
   books/                         each audiobook's progress, so it can be paused and resumed
   engine.lock                    held while an engine runs, so the app and mimvox-server never share the folder
   runtime/, runtime.toml         the installed engine and models (13 to 70 GB)

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use mimvox_api::host::{Host, HostError, HostStatus, Listen};
 use mimvox_api::token::{self, TokenSource};
-use mimvox_api::{ApiConfig, Hub};
+use mimvox_api::{ApiConfig, Hub, LineItem, LineState};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -92,6 +92,12 @@ pub enum Status {
 pub struct ApiState {
     /// Every engine the app starts is attached here, so the API shares it.
     pub hub: Hub,
+    /// The jobs in the hub's line, oldest first, as the screens show them.
+    pub line: Vec<LineItem>,
+    /// What the hub knows of the app's own queue.
+    told: Option<(Option<f64>, bool)>,
+    /// The data folder that the hub keeps its line in.
+    pub kept_in: Option<FullPath>,
     pub prefs: Prefs,
     pub prefs_read: bool,
     pub status: Status,
@@ -111,8 +117,12 @@ impl Default for ApiState {
     fn default() -> Self {
         let hub = Hub::new().0;
         hub.on_freed(|| super::events::post(|_| {}));
+        hub.on_line(|| super::events::post_if(|_| false));
         ApiState {
             hub,
+            line: Vec::new(),
+            told: None,
+            kept_in: None,
             prefs: Prefs::default(),
             prefs_read: false,
             status: Status::Off,
@@ -144,6 +154,55 @@ pub fn attach(s: &mut AppState, client: EngineClient) {
 pub fn detach(s: &mut AppState) -> Option<Arc<EngineClient>> {
     drop(s.api.hub.take_engine());
     s.engine.take()
+}
+
+/// True when the line changed.
+pub fn read_line(s: &mut AppState) -> bool {
+    let line = s.api.hub.line();
+    let changed = line != s.api.line;
+    s.api.line = line;
+    s.shell.work.serving = s.api.line.iter().any(|i| i.state == LineState::Running);
+    changed
+}
+
+/// Tells the line when the app's oldest waiting item was added, and whether nothing may start.
+pub fn tell_line(s: &mut AppState, waits_since: Option<f64>, held: bool) {
+    let now = Some((waits_since, held));
+    if s.api.told != now {
+        s.api.told = now;
+        s.api.hub.set_other_queue(waits_since, held);
+    }
+}
+
+/// Only with an engine: without one, the lock of the folder and the line saved there can be mimvox-server's.
+/// True when the line changed.
+pub fn keep_line(s: &mut AppState) -> bool {
+    if s.shell.scripted() || s.engine.is_none() || s.api.kept_in.as_ref() == Some(&s.shell.data_dir) {
+        return false;
+    }
+    s.api.hub.keep_line_in(&s.shell.data_dir);
+    s.api.kept_in = Some(s.shell.data_dir.clone());
+    read_line(s)
+}
+
+pub fn save_line_now(s: &AppState) {
+    if let Some(hub) = line_keeper(s) {
+        hub.save_line_now();
+    }
+}
+
+/// The hub, unless a script drives the app: then nothing is saved.
+pub fn line_keeper(s: &AppState) -> Option<Hub> {
+    (!s.shell.scripted()).then(|| s.api.hub.clone())
+}
+
+pub fn line_waits_since(s: &AppState) -> Option<f64> {
+    s.api.line.iter().find(|i| i.state == LineState::Waiting).map(|i| i.added)
+}
+
+pub fn leave_line(s: &mut AppState, id: &str) {
+    s.api.hub.leave_line(id);
+    s.api.line.retain(|i| i.id != id || i.state == LineState::Running);
 }
 
 /// Why the API cannot run now.
@@ -413,6 +472,44 @@ mod tests {
         let bad = json!({ "on": "yes", "port": 70000 });
         assert_eq!(Prefs::from_json(Some(&bad)), Prefs::default());
         assert_eq!(Prefs::from_json(Some(&json!({ "port": 0 }))).port, DEFAULT_PORT);
+    }
+
+    #[test]
+    fn the_line_hears_of_every_change_of_the_apps_queue() {
+        use crate::ui::queue::{self, tests::new};
+        let mut s = AppState::default();
+        let told = |s: &mut AppState| {
+            queue::settle(s);
+            s.api.told.unwrap()
+        };
+        assert_eq!(told(&mut s), (None, false));
+        let (a, b) = (s.queue.add(new("a"), 1.0), s.queue.add(new("b"), 2.0));
+        assert_eq!(told(&mut s), (Some(1.0), false));
+        s.queue.make_next(b);
+        assert_eq!(told(&mut s), (Some(1.0), false));
+        s.queue.started(a);
+        assert_eq!(told(&mut s), (Some(1.0), false), "the engine may still refuse it");
+        s.queue.put_back(a);
+        s.queue.set_paused(true);
+        assert_eq!(told(&mut s), (Some(1.0), true));
+        s.queue.remove(a);
+        assert_eq!(told(&mut s), (Some(2.0), true));
+        s.queue.set_paused(false);
+        assert_eq!(told(&mut s), (Some(2.0), false));
+        s.queue.remove(b);
+        assert_eq!(told(&mut s), (None, false));
+    }
+
+    #[test]
+    fn a_job_taken_out_goes_at_once_and_one_that_runs_stays_until_the_hub_says_it_ended() {
+        use crate::ui::queue::view::demo_job;
+        let mut s = AppState::default();
+        let running = demo_job("queue-1", "tts.generate", "a", 1.0, LineState::Running);
+        s.api.line = vec![running.clone(), demo_job("queue-2", "tts.generate", "b", 2.0, LineState::Waiting)];
+        leave_line(&mut s, "queue-2");
+        leave_line(&mut s, "queue-1");
+        assert_eq!((&s.api.line, line_waits_since(&s)), (&vec![running], None));
+        assert!(read_line(&mut s) && s.api.line.is_empty() && !read_line(&mut s));
     }
 
     #[test]

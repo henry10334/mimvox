@@ -166,6 +166,7 @@ async fn serve(cli: Cli, data_dir: FullPath, named: bool) -> anyhow::Result<()> 
     let (hub, exits) = Hub::new();
     let mode = start.mode;
     let starting = engine::start(&cfg, &hub, mode)?;
+    hub.keep_line_in(&data_dir);
     start.check_in();
     tokio::task::spawn_blocking({
         let data_dir = data_dir.clone();
@@ -190,9 +191,16 @@ async fn serve(cli: Cli, data_dir: FullPath, named: bool) -> anyhow::Result<()> 
     eprintln!("mimvox-server: stopping");
     stop.cancel();
     supervisor.abort();
+    hub.end_turns();
     let _ = tokio::time::timeout(DRAIN_TIMEOUT, server).await;
+    hub.save_line_now();
     if let Some(engine) = hub.take_engine() {
-        tokio::task::spawn_blocking(move || stop_engine(engine)).await?;
+        tokio::task::spawn_blocking(move || {
+            stop_engine(engine);
+            // Without the job whose end the engine still told.
+            hub.save_line_now();
+        })
+        .await?;
     }
     outcome
 }
@@ -235,7 +243,9 @@ async fn supervise(
         if !crashed {
             eprintln!("mimvox-server: the engine shut down; starting it again");
         }
-        quick_exits = if crashed && started.elapsed() < QUICK_EXIT { quick_exits + 1 } else { 0 };
+        // The queue gives up on a job that keeps crashing the engine.
+        let quick = crashed && !exit.worked && started.elapsed() < QUICK_EXIT;
+        quick_exits = if quick { quick_exits + 1 } else { 0 };
         if quick_exits >= MAX_QUICK_EXITS {
             return Err(anyhow!("the engine keeps exiting right after it starts (see {})", cfg.log_path().display()));
         }

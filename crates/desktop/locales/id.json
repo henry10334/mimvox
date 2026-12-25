@@ -251,6 +251,8 @@
   "queue.busy_book": "Buku sedang dibacakan.",
   "queue.in_line": "Dalam antrean, item sebelumnya: {n}",
   "queue.starts_after": "Dimulai setelah ini: {why}",
+  "queue.from_api": "Dari API",
+  "queue.remove_api_help": "Hapus dari antrean. Pekerjaan ini tidak akan dibuat.",
   "queue.empty_title": "Antrean kosong",
   "queue.empty_sub": "Tekan Buat di Bicara, atau Bacakan buku, latih suara, buat suara di Desain, atau mulai pekerjaan di Sunting. Tambahkan sebanyak yang Anda mau: semuanya dibuat satu per satu, bahkan semalaman.",
   "queue.model_language": "{model} tidak menguasai bahasa {lang}.",

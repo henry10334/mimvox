@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
 use serde::Deserialize;
@@ -371,8 +371,11 @@ pub fn hold_app_mutex() {
 
 /// Locked while an engine runs on a data dir, so the app and mimvox-server never run two engines on it.
 pub const LOCK_FILE: &str = "engine.lock";
+/// The queue of the API holds the lock for the moment of a write while no engine runs.
+const LOCK_PATIENCE: Duration = Duration::from_millis(500);
 
-fn lock_data_dir(data_dir: &FullPath) -> anyhow::Result<Option<File>> {
+/// `None` where there is nothing to lock: go on unguarded rather than not at all.
+pub fn lock_data_dir(data_dir: &FullPath) -> anyhow::Result<Option<File>> {
     let Ok(file) = data_dir.join(LOCK_FILE).open_with(fs::OpenOptions::new().create(true).write(true).truncate(false))
     else {
         return Ok(None);
@@ -388,6 +391,16 @@ fn lock_data_dir(data_dir: &FullPath) -> anyhow::Result<Option<File>> {
     }
 }
 
+fn wait_for_data_dir(data_dir: &FullPath) -> anyhow::Result<Option<File>> {
+    let since = Instant::now();
+    loop {
+        match lock_data_dir(data_dir) {
+            Err(_) if since.elapsed() < LOCK_PATIENCE => std::thread::sleep(Duration::from_millis(20)),
+            lock => return lock,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SpawnOptions {
     /// Unix: a process group of its own, so a terminal's Ctrl+C reaches only the client, which then shuts it down.
@@ -396,6 +409,8 @@ pub struct SpawnOptions {
     pub commercial: Option<u32>,
 }
 
+/// Starts the `detail` of the answer to a request that could not be written to the engine.
+pub const NOT_RUNNING: &str = "engine is not running";
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(2500);
 /// How long the exit report waits for the last stderr lines after the process is gone.
 const STDERR_FLUSH: Duration = Duration::from_millis(300);
@@ -410,6 +425,7 @@ pub struct EngineClient {
     next_id: AtomicU64,
     stderr_tail: StderrTail,
     log_path: FullPath,
+    data_dir: FullPath,
     shut_down: AtomicBool,
     _lock: Option<File>,
     #[cfg(windows)]
@@ -433,7 +449,7 @@ impl EngineClient {
             ));
         }
         cfg.data_dir.create_dir_all().with_context(|| format!("cannot create data dir {}", cfg.data_dir.display()))?;
-        let lock = lock_data_dir(&cfg.data_dir)?;
+        let lock = wait_for_data_dir(&cfg.data_dir)?;
 
         let mut cmd = engine_command(&python, &cfg.engine_src)?;
         if std::env::var_os("MIMVOX_PRESETS").is_none_or(|v| v.is_empty()) {
@@ -577,11 +593,17 @@ impl EngineClient {
             next_id: AtomicU64::new(1),
             stderr_tail,
             log_path,
+            data_dir: cfg.data_dir.clone(),
             shut_down: AtomicBool::new(false),
             _lock: lock,
             #[cfg(windows)]
             _job: job,
         })
+    }
+
+    /// The folder this client holds the lock of.
+    pub fn data_dir(&self) -> &FullPath {
+        &self.data_dir
     }
 
     /// Unique per spawned process (the first argument of every [`EngineSink`] call).
@@ -620,7 +642,7 @@ impl EngineClient {
                 EngineMsg::Response {
                     id,
                     result: Err(protocol::EngineError::new("internal", "The voice engine is not running.")
-                        .with_detail(format!("engine is not running: {e}"))),
+                        .with_detail(format!("{NOT_RUNNING}: {e}"))),
                 },
             );
         }
