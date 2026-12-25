@@ -177,6 +177,24 @@
   sebuah vokal: tombol baru **а́** atau **Ctrl+'** (**Cmd+'** di macOS) memberinya tanda aksen sungguhan atau
   menghapusnya. Petunjuk tekanan kini juga muncul untuk bahasa Belarus, dan satu baris di bawahnya serta di **Cara
   menulis teks** menyebutkan pintasan ini.
+* **Hanya M4B sebuah buku:** jika semua bab buku sudah dibacakan tetapi M4B-nya tidak dibuat, karena gagal, dibatalkan,
+  atau ffmpeg tidak ada, **Bacakan buku** tetap nonaktif. Kini tombol itu hanya membuat M4B, dan tidak ada bab yang
+  dibacakan lagi.
+* **Buku memberi tahu apa yang ditunggu M4B:** M4B dibuat setelah semua bab buku dibacakan. Kini Buku menyebutkan bab
+  yang masih kurang, berapa bab tanpa centang yang juga dibacakan, dan memberi tahu jika ffmpeg di komputer ini tidak
+  bisa membuat M4B.
+* **Buku yang terbuka diminta lagi:** jika mesin tidak bisa memberikan buku yang terbuka, bab-babnya tampak belum
+  dibacakan sampai Mimvox dimulai ulang. Kini Mimvox memintanya lagi dengan sendirinya.
+* **Model dari mesin di luar folder data ditemukan:** jika mesin suara dipasang di folder lain, model yang ada di sana
+  tampak belum terpasang. Kini Mimvox menemukan dan memakainya.
+* **Pembatalan buku menunggu bab:** jika Anda membatalkan buku atau menghapusnya dari daftar tepat saat sebuah bab
+  disiapkan untuk dibacakan ulang, yang satu bisa membatalkan yang lain. Kini Mimvox hanya menunggu persiapan itu
+  selesai; babnya tidak dibacakan dulu.
+* **Nama suara yang panjang tampil utuh:** dalam pertanyaan suara siapa di file Anda, nama suara yang panjang terpotong.
+  Kini nama itu berlanjut di baris berikutnya.
+* **M4B yang terhenti tidak merusak yang berikutnya:** jika Mimvox ditutup atau **Batal** ditekan saat M4B sebuah buku
+  dibuat, membuatnya lagi bisa menghasilkan file rusak yang disebut siap, atau tidak ada file sama sekali. Kini setiap
+  percobaan menulis filenya sendiri, dan Mimvox mengatakan ffmpeg dengan AAC tidak ada hanya jika memang tidak ada.
 
 ## 0.13.3
 

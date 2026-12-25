@@ -172,6 +172,24 @@
   una vocal: el nuevo botón **а́** o **Ctrl+'** (**Cmd+'** en macOS) le pone una tilde de verdad o la quita. La pista
   sobre la acentuación ahora aparece también al elegir el bielorruso, y una línea debajo de ella y en **Cómo escribir el
   texto** indica el atajo.
+* **Solo el M4B de un libro:** si todos los capítulos de un libro estaban leídos pero su M4B no se había creado, porque
+  falló, se canceló o faltaba ffmpeg, **Leer el libro** seguía desactivado. Ahora crea solo el M4B, y ningún capítulo se
+  vuelve a leer.
+* **Libro dice a qué espera el M4B:** un M4B se crea cuando todos los capítulos del libro están leídos. Ahora Libro
+  nombra los capítulos que aún faltan, dice cuántos capítulos sin marcar se leen también y avisa cuando el ffmpeg de
+  este ordenador no puede crear un M4B.
+* **Un libro abierto se vuelve a pedir:** si el motor no podía entregar el libro abierto, sus capítulos parecían no
+  leídos hasta reiniciar Mimvox. Ahora Mimvox lo vuelve a pedir por sí solo.
+* **Se encuentran los modelos de un motor fuera de la carpeta de datos:** si el motor de voz estaba instalado en otra
+  carpeta, los modelos que hay allí parecían no instalados. Ahora Mimvox los encuentra y los usa.
+* **Cancelar un libro espera a un capítulo:** si cancelabas un libro o lo quitabas de la lista justo cuando se preparaba
+  un capítulo para volver a leerlo, una cosa podía deshacer la otra. Ahora Mimvox solo espera a que acabe esa
+  preparación; no lee antes el capítulo.
+* **Los nombres de voz largos se ven enteros:** en la pregunta de quién es la voz de los archivos, un nombre de voz
+  largo quedaba cortado. Ahora sigue en la línea siguiente.
+* **Un M4B interrumpido ya no estropea el siguiente:** si cerrabas Mimvox o pulsabas **Cancelar** mientras se creaba el
+  M4B de un libro, al crearlo de nuevo podía salir un archivo dañado que se daba por listo, o ninguno. Ahora cada
+  intento escribe su propio archivo, y Mimvox solo dice que falta ffmpeg con AAC cuando falta de verdad.
 
 ## 0.13.3
 

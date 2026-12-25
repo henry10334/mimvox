@@ -65,16 +65,17 @@ only shows it.
 - Lossy chapter files have `audio.export`'s quality `standard` (MP3 192 kbps, Opus 96 kbps, AAC 192 kbps). A WAV
   chapter over 4 GB is written as RF64.
 - `m4b`: after the last chapter, one `<title>.m4b` (AAC 96 kbps mono, a chapter mark per chapter, `genre`
-  Audiobook) in the book's folder, when ffmpeg with an AAC encoder is there (else `m4b` is `null` in `book.done`).
+  Audiobook) in the book's folder, when ffmpeg with an AAC encoder is there (else, and when
+  ffmpeg failed, `m4b` is `null` in `book.done`). It is written as `m4b-<id>.part` until it is whole.
   When the file of a finished chapter is gone, the book ends with `book.error` `not_found`, which names the chapter.
 - `ref` (a non-empty string; `null` or left out for none): the client's own name for the project, stored in
   `book.json` and shown in summaries. When a project with this `ref` exists (the oldest, found by scanning every
   `book.json`), nothing is created and the request's other fields are not used or checked: a running project answers
   with its current `job` (no accent or reference fields; its `book.done` has them); a finished one with `job: null`
   and `status: "done"` (nothing starts, no accent or reference fields); any other (`paused`, interrupted, `new`,
-  `error`, `cancelled`) is resumed as by `book.resume`, with the accent and reference fields. `existing` is then
-  `true` (`false` for a new project); `status` is `running` or `done`. A second `book.start` with the same
-  `ref` while the first is still answering gets `busy`.
+  `error`, `cancelled`) is resumed as by `book.resume`, with the accent and reference fields unless only its
+  M4B is left to make. `existing` is then `true` (`false` for a new project); `status` is `running` or `done`. A second
+  `book.start` with the same `ref` while the first is still answering gets `busy`.
 - `voices` (Character voices): the engine finds
   who speaks each line (as `book.cast`; a result `book.cast` found for the same
   chapters, language and mode is used, else this is the job's first stage, `book.progress` `stage: "cast"`),
@@ -145,6 +146,14 @@ only shows it.
   from the next paragraph or change of voice on; what is spoken keeps its sound.
 - `book.resume` goes on from the next unfinished segment (see [Resume](#resume-what-is-on-disk)); a chapter whose segments were
   all made before the stop but whose file was not written is finished first (`book.chapter`).
+- When every chapter is done, `book.resume` only makes the M4B and finishes the book. It needs no voice then, and its
+  answer and `book.done` have no accent or reference fields. In Commercial mode the book's model and voices are refused
+  as for a reading. It also takes a `done` book whose `m4b` is set and `null` in its summary (the M4B could not be made).
+  For a `done` book Commercial mode checks the model and voices the book has, before any the request names: another voice
+  named in the same request does not stand in for a refused one, though one stored earlier with `book.settings` or
+  `book.reread` counts as the book's own. For a paused, failed or cancelled book the voices of the request count.
+- A refused `book.resume` changes nothing: the settings it names are stored only when the reading starts.
+- An M4B made before is `null` again once `book.add` adds a chapter. Its file stays until the next one.
 - `book.pause`: the segment being made is made again on resume; a chapter file being written is finished first, with its
   `book.chapter`.
 - A book goes on only in the mode it was started in (`licence` in its summary, `null` for Personal and for a book from
@@ -157,6 +166,7 @@ only shows it.
 ## `book.reread` / `book.play`
 - `book.reread` leaves the book `paused` (`new` when nothing is made), or `done` when every chapter is still made;
   `book.resume` reads on. While it runs, `book.resume` and `book.start` of the book answer `busy`.
+  `book.cancel` and `book.delete` wait for it.
 - A chapter whose file another chapter has too (books of 0.13.3 and earlier) leaves the file there and gets one of its
   own.
 - `book.play` decodes into `<data>/tmp/play/book-<id>-<NNN>.wav`, gone at the next engine start.

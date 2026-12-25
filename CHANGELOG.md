@@ -155,6 +155,24 @@
 * **Stress button:** in Speak's Text mode, for Ukrainian, Russian and Belarusian, put the cursor just before a vowel:
   the new **а́** button or **Ctrl+'** (**Cmd+'** on macOS) puts a real accent on it or removes it. The stress hint now
   shows for Belarusian too, and a line under it and in **How to write the text** names the shortcut.
+* **Only the M4B of a book:** when every chapter of a book was read but its M4B was not made, because it failed, was
+  cancelled or ffmpeg was missing, **Read the book** stayed off. It now makes the M4B alone, and no chapter is read
+  again.
+* **Book says what the M4B waits for:** an M4B is made when every chapter of the book is read. Book now names the
+  chapters still missing, says how many unticked chapters are read too, and tells you when the ffmpeg of this computer
+  cannot make an M4B.
+* **An open book is asked for again:** when the engine could not give the book that is open, its chapters looked unread
+  until Mimvox was restarted. Mimvox now asks for it again by itself.
+* **Models of an engine outside the data folder are found:** when the voice engine was installed in another folder,
+  models that lie there looked as if they were not installed. Mimvox now finds and uses them.
+* **Cancelling a book waits for a chapter:** when you cancelled a book or removed it from the list just as a chapter was
+  being put back to be read again, one could undo the other. Mimvox now waits until the chapter is put back; it does not
+  read it first.
+* **Long voice names are shown whole:** in the question whose voice is in your files, a long voice name was cut off. It
+  now goes on in the next line.
+* **A stopped M4B does not spoil the next one:** when Mimvox was closed or **Cancel** was pressed while it made the M4B
+  of a book, making it again could give a broken file that was called ready, or none at all. Each try now writes a file
+  of its own, and Mimvox says that ffmpeg with AAC is missing only when it is.
 
 ## 0.13.3
 

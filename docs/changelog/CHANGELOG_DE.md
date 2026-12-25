@@ -186,6 +186,25 @@
   Cursor vor einem Vokal, setzt die neue Schaltfläche **а́** oder **Ctrl+'** (**Cmd+'** unter macOS) einen echten Akzent
   darauf oder entfernt ihn. Der Hinweis zur Betonung erscheint jetzt auch bei Belarussisch, und eine Zeile darunter
   sowie in **So schreiben Sie den Text** nennt das Tastenkürzel.
+* **Nur das M4B eines Buchs:** Waren alle Kapitel eines Buchs gelesen, das M4B aber nicht gemacht, weil es fehlschlug,
+  abgebrochen wurde oder ffmpeg fehlte, blieb **Buch vorlesen** ausgeschaltet. Jetzt macht es nur das M4B, und kein
+  Kapitel wird noch einmal gelesen.
+* **Buch sagt, worauf das M4B wartet:** Ein M4B wird gemacht, wenn alle Kapitel des Buchs gelesen sind. Buch nennt jetzt
+  die Kapitel, die noch fehlen, sagt, wie viele nicht markierte Kapitel mitgelesen werden, und weist darauf hin, wenn
+  das ffmpeg dieses Computers kein M4B machen kann.
+* **Ein geöffnetes Buch wird noch einmal angefragt:** Konnte die Engine das geöffnete Buch nicht liefern, sahen seine
+  Kapitel bis zum Neustart von Mimvox ungelesen aus. Mimvox fragt jetzt von selbst noch einmal danach.
+* **Modelle einer Engine außerhalb des Datenordners werden gefunden:** Wenn die Sprach-Engine in einem anderen Ordner
+  installiert war, sahen die Modelle dort aus, als wären sie nicht installiert. Mimvox findet und benutzt sie jetzt.
+* **Das Abbrechen eines Buchs wartet auf ein Kapitel:** Wenn Sie ein Buch abbrachen oder aus der Liste entfernten,
+  während ein Kapitel gerade zum erneuten Vorlesen vorbereitet wurde, konnte das eine das andere aufheben. Mimvox wartet
+  jetzt nur, bis diese Vorbereitung fertig ist; das Kapitel wird nicht erst gelesen.
+* **Lange Stimmnamen sind ganz zu sehen:** In der Frage, wessen Stimme in den Dateien ist, war ein langer Stimmname
+  abgeschnitten. Er geht jetzt in der nächsten Zeile weiter.
+* **Ein abgebrochenes M4B verdirbt das nächste nicht mehr:** Wenn Sie Mimvox geschlossen oder **Abbrechen** gedrückt
+  haben, während das M4B eines Buchs erstellt wurde, konnte beim nächsten Mal eine beschädigte Datei entstehen, die als
+  fertig galt, oder gar keine. Jeder Versuch schreibt jetzt in eine eigene Datei, und Mimvox meldet fehlendes ffmpeg mit
+  AAC nur noch, wenn es wirklich fehlt.
 
 ## 0.13.3
 

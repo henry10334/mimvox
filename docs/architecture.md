@@ -115,11 +115,13 @@ flowchart LR
 - **The app never blocks and never polls.** A reader thread hands every engine line to the UI thread as an event
   (Rune's `AppHandle::update_if` wakes the event loop); audio callbacks, file dialogs and subprocess readers do the
   same, and the few clocks (toast expiry, a running job's elapsed time) are timer deadlines (`Tx::wake_at`). An idle
-  window draws nothing and wakes for nothing (`crates/desktop/src/ui/events.rs`).
+  window draws nothing and wakes for nothing (`crates/desktop/src/ui/events.rs`). The one exception is an open book the
+  engine could not give: `book.get` is asked again after 2 s, 2 s, and then every 30 s until it answers.
 
 ## Engine internals (event-driven)
 
-The engine never polls: no `while True`, no sleep loops, no "check every N ms". Everything is driven by events on
+The engine does not poll: no `while True`, no "check every N ms". The one exception is `_alone` in `book.py`, a short
+sleep loop in which `book.cancel` and `book.delete` wait for a chapter that is being reread. Everything else is driven by events on
 **one asyncio event loop** (`server.py`, helpers in `aio.py`).
 
 | Piece | How it works |
@@ -423,7 +425,8 @@ The engine owns the data folder; the app reads only the files the engine names. 
 ```
 
 The runtime (the two Python environments, the Applio checkout, the models) is created by setup under `runtime/` and
-described by `runtime.toml`:
+described by `runtime.toml`. The engine looks for the models of `modelfiles.py` under `<data>/runtime` first, then under
+the runtime folder of `runtime.toml`, where it writes nothing:
 
 ```toml
 [python]

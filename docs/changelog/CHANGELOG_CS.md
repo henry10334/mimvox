@@ -154,6 +154,23 @@
 * **Tlačítko přízvuku:** v části Řeč v režimu Text, pro ukrajinštinu, ruštinu a běloruštinu, umístěte kurzor před
   samohlásku: nové tlačítko **а́** nebo **Ctrl+'** (na macOS **Cmd+'**) na ni dá skutečný přízvuk, nebo ho odebere.
   Nápověda k přízvuku se teď zobrazuje i pro běloruštinu a řádek pod ní i v **Jak psát text** uvádí tuto zkratku.
+* **Jen M4B knihy:** když byly přečtené všechny kapitoly knihy, ale M4B se nevytvořil, protože se to nepovedlo, bylo to
+  zrušeno nebo chyběl ffmpeg, zůstalo tlačítko **Přečíst knihu** vypnuté. Teď vytvoří samotný M4B a žádná kapitola se
+  nečte znovu.
+* **Kniha říká, na co M4B čeká:** M4B se vytvoří, až budou přečtené všechny kapitoly knihy. Kniha teď vyjmenuje
+  kapitoly, které ještě chybí, řekne, kolik nezaškrtnutých kapitol se přečte také, a upozorní, když ffmpeg v tomto
+  počítači M4B vytvořit neumí.
+* **O otevřenou knihu si Mimvox řekne znovu:** když engine nedokázal otevřenou knihu předat, vypadaly její kapitoly až
+  do restartu Mimvoxu jako nepřečtené. Mimvox si o ni teď řekne znovu sám.
+* **Modely jádra mimo složku s daty se najdou:** když bylo hlasové jádro nainstalované v jiné složce, modely, které tam
+  leží, vypadaly jako nenainstalované. Mimvox je teď najde a použije.
+* **Zrušení knihy počká na kapitolu:** když jste knihu zrušili nebo odebrali ze seznamu právě ve chvíli, kdy se kapitola
+  vracela k novému přečtení, mohlo jedno zrušit druhé. Mimvox teď počká, až se kapitola vrátí; předtím ji nečte.
+* **Dlouhé názvy hlasů jsou vidět celé:** v otázce, čí hlas je v souborech, byl dlouhý název hlasu uříznutý. Teď
+  pokračuje na dalším řádku.
+* **Zastavené M4B nepokazí to další:** když jste Mimvox zavřeli nebo stiskli **Zrušit**, zatímco se vytvářelo M4B knihy,
+  mohl při dalším pokusu vzniknout poškozený soubor označený jako hotový, nebo žádný. Každý pokus teď zapisuje do
+  vlastního souboru a Mimvox píše, že chybí ffmpeg s AAC, jen když opravdu chybí.
 
 ## 0.13.3
 

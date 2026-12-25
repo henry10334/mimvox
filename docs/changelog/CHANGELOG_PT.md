@@ -168,6 +168,24 @@
   uma vogal: o novo botão **а́** ou **Ctrl+'** (**Cmd+'** no macOS) coloca nela um acento de verdade ou o remove. A dica
   sobre o acento tônico agora aparece também para o bielorrusso, e uma linha abaixo dela e em **Como escrever o texto**
   indica o atalho.
+* **Só o M4B de um livro:** quando todos os capítulos de um livro estavam lidos, mas o M4B não tinha sido criado, porque
+  falhou, foi cancelado ou faltava o ffmpeg, **Ler o livro** continuava desativado. Agora ele cria só o M4B, e nenhum
+  capítulo é lido de novo.
+* **O Livro diz o que o M4B espera:** um M4B é criado quando todos os capítulos do livro estão lidos. O Livro agora
+  indica os capítulos que ainda faltam, diz quantos capítulos não marcados também são lidos e avisa quando o ffmpeg
+  deste computador não consegue criar um M4B.
+* **Um livro aberto é pedido de novo:** quando o mecanismo não conseguia entregar o livro aberto, os capítulos dele
+  pareciam não lidos até o Mimvox ser reiniciado. Agora o Mimvox o pede de novo sozinho.
+* **Os modelos de um mecanismo fora da pasta de dados são encontrados:** quando o mecanismo de voz estava instalado em
+  outra pasta, os modelos que ficam lá pareciam não instalados. Agora o Mimvox os encontra e usa.
+* **Cancelar um livro espera por um capítulo:** se você cancelava um livro ou o removia da lista bem quando um capítulo
+  era preparado para ser lido de novo, uma coisa podia desfazer a outra. Agora o Mimvox só espera essa preparação
+  terminar; ele não lê o capítulo antes.
+* **Nomes de voz longos aparecem inteiros:** na pergunta sobre de quem é a voz nos arquivos, um nome de voz longo ficava
+  cortado. Agora ele continua na linha seguinte.
+* **Um M4B interrompido não estraga mais o próximo:** se o Mimvox era fechado ou **Cancelar** era pressionado enquanto o
+  M4B de um livro era criado, criá-lo de novo podia gerar um arquivo corrompido dado como pronto, ou nenhum. Agora cada
+  tentativa grava um arquivo próprio, e o Mimvox só diz que falta o ffmpeg com AAC quando ele falta mesmo.
 
 ## 0.13.3
 

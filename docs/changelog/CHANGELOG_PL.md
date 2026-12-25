@@ -169,6 +169,24 @@
   przed samogłoską: nowy przycisk **а́** lub **Ctrl+'** (na macOS **Cmd+'**) stawia na niej prawdziwy akcent albo go
   usuwa. Podpowiedź o akcencie pojawia się teraz także dla białoruskiego, a wiersz pod nią i w **Jak pisać tekst**
   podaje ten skrót.
+* **Tylko M4B książki:** gdy wszystkie rozdziały książki były przeczytane, ale M4B nie powstał, bo się nie udał, został
+  anulowany albo brakowało ffmpeg, przycisk **Czytaj książkę** pozostawał wyłączony. Teraz tworzy sam M4B, a żaden
+  rozdział nie jest czytany ponownie.
+* **Książka mówi, na co czeka M4B:** M4B powstaje, gdy wszystkie rozdziały książki są przeczytane. Książka wymienia
+  teraz rozdziały, których jeszcze brakuje, mówi, ile niezaznaczonych rozdziałów też zostanie przeczytanych, i
+  informuje, gdy ffmpeg na tym komputerze nie może utworzyć M4B.
+* **Mimvox ponownie prosi o otwartą książkę:** gdy silnik nie mógł przekazać otwartej książki, jej rozdziały wyglądały
+  na nieprzeczytane aż do ponownego uruchomienia Mimvox. Teraz Mimvox sam prosi o nią ponownie.
+* **Modele silnika spoza folderu danych są znajdowane:** gdy silnik mowy był zainstalowany w innym folderze, leżące tam
+  modele wyglądały na niezainstalowane. Teraz Mimvox je znajduje i z nich korzysta.
+* **Anulowanie książki czeka na rozdział:** gdy książka była anulowana lub usuwana z listy właśnie wtedy, gdy rozdział
+  był przygotowywany do ponownego przeczytania, jedno mogło cofnąć drugie. Teraz Mimvox czeka tylko na koniec tego
+  przygotowania; nie czyta najpierw rozdziału.
+* **Długie nazwy głosów widać w całości:** w pytaniu, czyj głos jest w plikach, długa nazwa głosu była ucięta. Teraz
+  przechodzi do następnego wiersza.
+* **Przerwane M4B nie psuje następnego:** jeśli podczas tworzenia M4B książki zamknięto Mimvox lub naciśnięto
+  **Anuluj**, ponowne tworzenie mogło dać uszkodzony plik oznaczony jako gotowy albo żaden. Teraz każda próba zapisuje
+  własny plik, a Mimvox pisze o braku ffmpeg z AAC tylko wtedy, gdy naprawdę go brakuje.
 
 ## 0.13.3
 

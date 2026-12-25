@@ -188,6 +188,26 @@
   curseur devant une voyelle : le nouveau bouton **а́** ou **Ctrl+'** (**Cmd+'** sous macOS) y met un véritable accent
   ou le retire. L'astuce sur l'accent tonique s'affiche désormais aussi pour le biélorusse, et une ligne en dessous
   ainsi que dans **Comment écrire le texte** indique le raccourci.
+* **Seulement le M4B d'un livre :** quand tous les chapitres d'un livre étaient lus mais que son M4B n'avait pas été
+  créé, à cause d'un échec, d'une annulation ou de l'absence de ffmpeg, **Lire le livre** restait désactivé. Ce bouton
+  crée maintenant le M4B seul, et aucun chapitre n'est relu.
+* **Livre dit ce que le M4B attend :** un M4B est créé quand tous les chapitres du livre sont lus. Livre nomme
+  maintenant les chapitres qui manquent encore, dit combien de chapitres non cochés sont lus aussi, et signale quand le
+  ffmpeg de cet ordinateur ne peut pas créer de M4B.
+* **Un livre ouvert est redemandé :** quand le moteur ne pouvait pas fournir le livre ouvert, ses chapitres semblaient
+  non lus jusqu'au redémarrage de Mimvox. Mimvox le redemande maintenant de lui-même.
+* **Les modèles d'un moteur hors du dossier de données sont trouvés :** quand le moteur vocal était installé dans un
+  autre dossier, les modèles qui s'y trouvent semblaient ne pas être installés. Mimvox les trouve et les utilise
+  maintenant.
+* **L'annulation d'un livre attend un chapitre :** si vous annuliez un livre ou le retiriez de la liste juste quand un
+  chapitre était préparé pour être relu, l'un pouvait défaire l'autre. Mimvox attend maintenant seulement la fin de
+  cette préparation ; il ne lit pas d'abord le chapitre.
+* **Les longs noms de voix sont affichés en entier :** dans la question sur la voix des fichiers, un long nom de voix
+  était coupé. Il continue maintenant à la ligne suivante.
+* **Un M4B interrompu n'abîme plus le suivant :** si vous fermiez Mimvox ou appuyiez sur **Annuler** pendant la création
+  du M4B d'un livre, le créer de nouveau pouvait donner un fichier endommagé annoncé comme prêt, ou aucun fichier.
+  Chaque essai écrit maintenant son propre fichier, et Mimvox ne dit qu'il manque ffmpeg avec AAC que lorsque c'est
+  vrai.
 
 ## 0.13.3
 
