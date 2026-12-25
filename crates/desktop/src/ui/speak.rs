@@ -916,38 +916,92 @@ pub(super) fn fmt_time(secs: f32) -> String {
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let p = theme::palette(s, cx);
-    let r = row().key("speak").w_full().h_full().px(16.0).pb(16.0).gap(16.0);
     if s.book.shown {
-        return r
-            .child(super::book::panel(s, p))
-            .child(side_column(s, p, cx, |own_scroll| super::book::side_panel(s, p, own_scroll)));
+        let lists = |own_scroll| super::book::side_panel(s, p, own_scroll);
+        return with_side(s, p, cx, super::book::panel(s, p), 1, lists).key("speak");
     }
-    r.child(text_panel(s, p, cx)).child(side_column(s, p, cx, |own_scroll| results_panel(s, p, own_scroll)))
+    let main = text_panel(s, p, cx);
+    with_side(s, p, cx, main, 1, |own_scroll| results_panel(s, p, own_scroll)).key("speak")
+}
+
+/// A page with [`side_column`] and, between it and `main`, the handle that hides it.
+pub(crate) fn with_side(
+    s: &AppState,
+    p: Palette,
+    cx: &mut Cx<AppState>,
+    main: El,
+    lists: u8,
+    results: impl Fn(bool) -> El,
+) -> El {
+    let shown = s.settings.side;
+    let page = row().w_full().h_full().pl(16.0).pb(16.0).child(main);
+    let page = if shown { page.child(side_column(s, p, cx, lists, results)) } else { page.pr(16.0) };
+    page.child(side_tab(p, shown))
+}
+
+/// Hides and shows the side panel. It comes out only under the pointer or keyboard focus.
+fn side_tab(p: Palette, shown: bool) -> El {
+    static CLOSE: rune::Icon = rune::Icon {
+        name: "side-close",
+        view: 16.0,
+        body: r#"<path d="M3.6 4L7.6 8L3.6 12M8.6 4L12.6 8L8.6 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    };
+    static OPEN: rune::Icon = rune::Icon {
+        name: "side-open",
+        view: 16.0,
+        body: r#"<path d="M12.4 4L8.4 8L12.4 12M7.4 4L3.4 8L7.4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    };
+    let (glyph, help) = if shown { (&CLOSE, t("speak.side_hide")) } else { (&OPEN, t("speak.side_show")) };
+    // Opaque under the glass: the edge of the panel behind it showed through.
+    let tab = icon_button(p, "side-toggle", glyph, &help, |_| {})
+        .on_press_tx(|s: &mut AppState, tx| {
+            // Sliding redrew the whole window for 0.7 s, and the first frames were late on a card at rest.
+            tx.instant();
+            super::settings::set_side(s, !s.settings.side);
+        })
+        .size(26.0, 56.0)
+        .pr(2.0)
+        .corners([12.0, 0.0, 0.0, 12.0])
+        .fill(rune::oklcha(0.18, 0.018, 255.0, 1.0))
+        .hover(rune::oklcha(0.215, 0.022, 255.0, 1.0));
+    let fade = rune::Curve::tween(0.15, rune::Easing::EASE_IN_OUT);
+    col()
+        .key("side-edge")
+        // The window cuts the right rim off.
+        .pin(None, Some(0.0), Some(-2.0), Some(16.0))
+        .w(26.0)
+        .justify_center()
+        .hover_group()
+        .hover_motion(fade, fade)
+        .child(tab.group_opacity(0.0, 1.0))
 }
 
 const RESULTS_MIN_H: f32 = 240.0;
 
 /// With `own_scroll` the Results list scrolls inside its panel; without it the whole column scrolls (one scroller,
 /// so the wheel works anywhere over it).
-pub(crate) fn side_column(s: &AppState, p: Palette, cx: &mut Cx<AppState>, results: impl Fn(bool) -> El) -> El {
+/// `lists`: how many of them `results` makes, one under the other.
+fn side_column(s: &AppState, p: Palette, cx: &mut Cx<AppState>, lists: u8, results: impl Fn(bool) -> El) -> El {
+    let least = f32::from(lists) * RESULTS_MIN_H;
     let side_h = cx.layout_with("side", |r| r[3]);
     let show_style = !super::redub::no_style(s);
     let style_h = if show_style { cx.layout_with("side-style", |r| r[3]).unwrap_or(0.0) } else { 0.0 };
-    let cramped = side_h.is_some_and(|h| h < style_h + 16.0 + RESULTS_MIN_H);
+    let cramped = side_h.is_some_and(|h| h < style_h + 16.0 + least);
     let normox = (s.screen == Screen::Speak).then(|| super::normox::panel(s, p, &style_language(s))).flatten();
     let style =
         show_style.then(|| col().key("side-style").w_full().gap(16.0).child(style_panel(s, p)).children(normox));
     // One tree in both layouts: switching while the window resizes only changes sizes and the scroll, and nothing
     // remounts (it blinked).
     let list = col().key("side-results").w_full();
-    let list = if cramped { list.min_h(RESULTS_MIN_H) } else { list.grow(1.0).min_h(0.0) };
+    let list = if cramped { list.min_h(least) } else { list.grow(1.0).min_h(0.0) };
     let inner = col().key("side-inner").w_full().gap(16.0).children(style).child(list.child(results(!cramped)));
-    let side = col().key("side").w(320.0).h_full();
+    // The scroll cuts the panels' shadows at its edges, so those are at the main panel and the window.
+    let side = col().key("side").w(352.0).px(16.0).h_full();
     if cramped { side.scroll(ScrollSpec { stick_bottom: false }).child(inner) } else { side.child(inner.h_full()) }
 }
 
 pub(super) const UNDO_KEYS: &str = if cfg!(target_os = "macos") { "Cmd+Z" } else { "Ctrl+Z" };
-const REDO_KEYS: &str = if cfg!(target_os = "macos") { "Cmd+Shift+Z" } else { "Ctrl+Shift+Z" };
+pub(super) const REDO_KEYS: &str = if cfg!(target_os = "macos") { "Cmd+Shift+Z" } else { "Ctrl+Shift+Z" };
 
 // Rune keeps the undo history but has no can_undo: try it on a copy (the history's snapshots are shared).
 fn can_undo(t: &TextEdit) -> bool {

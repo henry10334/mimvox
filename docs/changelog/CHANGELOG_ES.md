@@ -109,9 +109,19 @@
   Linux: voz, traducción y entrenamiento de voz.
 * **Estudio, un modo nuevo en Editar:** divide una grabación en pistas: una por cada persona que habla, una para la
   música y otra para los demás sonidos. Puedes silenciar o eliminar una pista, recortar una parte, deshacer, poner tu
-  propio audio en una pista y moverlo por la línea de tiempo. La mezcla se reproduce desde cualquier punto y se exporta
-  como audio o, si es un vídeo, con la imagen original. El canto se queda con la música. Instala **Voz, música y
-  efectos** en **Ajustes** > **Módulos**.
+  propio audio en una pista y moverlo por la línea de tiempo. También puedes dar otra voz a una pista o a una parte, con
+  las mismas palabras y los mismos tiempos, reproducir solo una pista o una parte y rehacer lo deshecho. La nueva voz
+  puede ser una de las tuyas o salir de un archivo de audio o vídeo. Arrastra sobre la escala de tiempo para reproducir
+  o eliminar una parte de todas las pistas a la vez. El audio añadido y las voces cambiadas aparecen debajo de su pista,
+  donde puedes reemplazarlos o eliminarlos. La mezcla se reproduce desde cualquier punto y se exporta como audio o, si
+  es un vídeo, con la imagen original. El canto se queda con la música. Instala **Voz, música y efectos** en **Ajustes**
+  > **Módulos**.
+* **Proyectos en la edición:** cada archivo que abres queda en la nueva lista **Proyectos** con tu trabajo: el texto,
+  las fotos, las pistas y el modo. Abre otro archivo y vuelve cuando quieras.
+* **Más espacio:** lleva el puntero al borde derecho de la ventana y aparecerá un botón que oculta el panel lateral o lo
+  recupera. La parte superior de la edición ocupa menos.
+* **Los archivos de Editar tienen un nombre nuevo:** un resultado nuevo se guarda como `edit_<fecha>_<hora>` en vez de
+  `redub_<fecha>_<hora>`. Los resultados anteriores conservan su nombre y siguen en la lista de resultados.
 * **Normox escribe los números con palabras:** Hablar tiene un panel **Normox** para números, fechas, unidades y
   abreviaturas. **Reemplazar** los escribe con palabras en la forma que pide la frase. **Resaltar** deja el texto como
   está y la voz dice las palabras. Sirve para todo el texto, para una parte seleccionada o de forma automática mientras

@@ -122,9 +122,19 @@
   traduction et entraînement de voix.
 * **Studio, un nouveau mode dans Montage :** il sépare un enregistrement en pistes : une par personne qui parle, une
   pour la musique et une pour les autres sons. Vous pouvez couper le son d'une piste ou la supprimer, en retirer une
-  partie, annuler, y placer votre propre audio et le déplacer sur la ligne de temps. Le mix se lit depuis n'importe quel
-  endroit et s'exporte en audio ou, pour une vidéo, avec l'image d'origine. Le chant reste avec la musique. Installez
-  **Voix, musique et effets** dans **Réglages** > **Modules**.
+  partie, annuler, y placer votre propre audio et le déplacer sur la ligne de temps. Vous pouvez aussi donner une autre
+  voix à une piste ou à une partie, avec les mêmes mots et le même rythme, écouter une seule piste ou une seule partie
+  et rétablir ce que vous avez annulé. La nouvelle voix peut être l'une des vôtres ou venir d'un fichier audio ou vidéo.
+  Faites glisser sur l'échelle de temps pour écouter ou supprimer une partie de toutes les pistes à la fois. L'audio
+  ajouté et les voix changées sont listés sous leur piste, où vous pouvez les remplacer ou les supprimer. Le mix se lit
+  depuis n'importe quel endroit et s'exporte en audio ou, pour une vidéo, avec l'image d'origine. Le chant reste avec la
+  musique. Installez **Voix, musique et effets** dans **Réglages** > **Modules**.
+* **Projets dans « Montage » :** chaque fichier ouvert reste dans la nouvelle liste **Projets** avec votre travail : le
+  texte, les photos, les pistes et le mode. Ouvrez un autre fichier et revenez quand vous voulez.
+* **Plus de place :** approchez le pointeur du bord droit de la fenêtre : un bouton y masque le panneau latéral ou le
+  fait revenir. Le haut de « Montage » prend moins de place.
+* **Les fichiers créés dans Montage ont un nouveau nom :** un nouveau résultat est enregistré sous `edit_<date>_<heure>`
+  au lieu de `redub_<date>_<heure>`. Les résultats précédents gardent leur nom et restent dans la liste des résultats.
 * **Normox écrit les nombres en toutes lettres :** Parler a un panneau **Normox** pour les nombres, les dates, les
   unités et les abréviations. **Remplacer** les écrit en toutes lettres, sous la forme que demande la phrase.
   **Surligner** laisse le texte tel quel, et la voix dit les mots. Cela s'applique à tout le texte, à une partie

@@ -105,9 +105,19 @@
   yeniden çalıştırmayı ister. Linux'ta GTX 1080 ile test edildi: konuşma, çeviri ve ses eğitimi.
 * **Stüdyo, Düzenleme'de yeni bir mod:** bir kaydı parçalara böler: her konuşan için bir, müzik için bir ve diğer sesler
   için bir parça. Bir parçayı sessize alabilir veya silebilir, bir bölümünü kesebilir, geri alabilir, üzerine kendi
-  sesinizi koyup zaman çizelgesinde taşıyabilirsiniz. Miks istenen yerden çalınır ve ses olarak ya da videolarda özgün
+  sesinizi koyup zaman çizelgesinde taşıyabilirsiniz. Bir parçaya veya bir bölümüne aynı sözler ve zamanlamayla başka
+  bir ses verebilir, yalnızca bir parçayı veya bir bölümü çalabilir ve geri aldığınızı yineleyebilirsiniz. Yeni ses,
+  seslerinizden biri olabilir veya bir ses ya da video dosyasından gelebilir. Tüm parçaların bir bölümünü birden çalmak
+  veya silmek için zaman ölçeğinin üzerinde sürükleyin. Eklenen sesler ve değiştirilen sesler kendi parçasının altında
+  listelenir; orada değiştirebilir veya silebilirsiniz. Miks istenen yerden çalınır ve ses olarak ya da videolarda özgün
   görüntüyle dışa aktarılır. Şarkı söyleme müzikte kalır. **Konuşma, müzik ve efektler**'i **Ayarlar** > **Modüller**
   bölümünden yükleyin.
+* **Düzenlemede projeler:** açtığınız her dosya, üzerindeki çalışmanızla birlikte yeni **Projeler** listesinde kalır:
+  metin, fotoğraflar, parçalar ve mod. Başka bir dosya açın, istediğinizde geri dönün.
+* **Daha çok yer:** imleci pencerenin sağ kenarına götürün: oradaki düğme yan paneli gizler veya geri getirir.
+  Düzenlemenin üst kısmı daha az yer kaplar.
+* **Düzenleme'de yapılan dosyaların adı değişti:** yeni bir sonuç `redub_<tarih>_<saat>` yerine `edit_<tarih>_<saat>`
+  adıyla kaydedilir. Önceki sonuçlar adlarını korur ve sonuç listesinde kalır.
 * **Normox sayıları yazıyla yazar:** Konuşma sekmesinde sayılar, tarihler, birimler ve kısaltmalar için bir **Normox**
   paneli var. **Değiştir** bunları cümleye uygun biçimde yazıyla yazar. **Vurgula** metni olduğu gibi bırakır, konuşmada
   sözcükler söylenir. Tüm metin için, seçili bir bölüm için veya siz yazarken kendiliğinden çalışır. Başka bir okunuş

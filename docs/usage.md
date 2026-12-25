@@ -103,7 +103,7 @@ installed by the app itself on the first start, in its window; there is no scrip
    | Character voices | 7.3 GB | men and women of a book in their own voices (Gemma 4 12B finds who speaks) |
 
    A part left out can be added later in one click: Voice > Train shows **Install** when voice training is missing,
-   Edit under **Mode** for Translate & dub, Convert voice and Studio, and the same small **Install** appears next to Native
+   Edit under the modes for Translate & dub, Convert voice and Studio, and the same small **Install** appears next to Native
    accent, Voice match, "Keep background music", "Remove background music", on Speak with Ukrainian, "Exact
    Ukrainian stress" and, where a voice's sample or Edit's spoken language is one of those 19 languages, Omnilingual
    ASR. It installs in the background with its
@@ -246,7 +246,7 @@ manual install.
   Record, on Speak or on Voice > Train are somebody's voice: a dialog asks whether they are **a new voice** or **more
   recordings of the active one** (see [Use recordings you already have](#use-recordings-you-already-have)). While a
   reading is open on Voice > Record they become the current part's take, on Voices they build a reference from media
-  for the active voice, and on Edit a single file is the file to redub.
+  for the active voice, and on Edit a single file is the file to edit.
 - **The window** opens where and as large as you closed it, and on the tab you closed it on; the first time it opens
   in the middle of the main display, not maximized, on Speak. Closed maximized, it opens maximized on the same
   display.
@@ -472,7 +472,7 @@ OpenAI-compatible speech server, or an AI assistant.
 ### Use Mimvox from Claude and other AI assistants (MCP)
 
 `mimvox-mcp` lets an AI assistant that speaks the Model Context Protocol (Claude Desktop, Claude Code and others) use
-Mimvox: make and train voices, speak text and get the audio back, read a document as an audiobook, redub and
+Mimvox: make and train voices, speak text and get the audio back, read a document as an audiobook, dub and
 subtitle files, make videos, follow long jobs, and call any engine method. It only talks to the local API, so **turn
 on the API** above first (or run `mimvox serve` without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
 non-commercial use unless the app runs in [Commercial mode](#commercial-mode).
@@ -1297,11 +1297,11 @@ The player does not play books from the queue: play their chapters on the Book s
 
 #### Edit jobs in the queue
 
-Every job of the [Edit](#7-edit) tab is an item of the queue: a dub, **Convert voice**, **Re-speak**, **Subtitle video**,
-**Transcribe**, **Split into tracks** and the **Export** of Studio. While something else is being made or waits, the
-button reads **Add to queue**, and the job starts by itself when its turn comes. It has the file, the lines, the voice and
-the settings you added it with; what you change in Edit later applies only to the next job. Edit is free as soon as the
-job is added: open another file and add that one too.
+Every job of the [Edit](#7-edit) tab is an item of the queue: a dub, **Convert voice**, **Re-speak**, **Subtitle
+video**, **Transcribe**, **Split into tracks**, and **Change voice** and the **Export** of Studio. While something else
+is being made or waits, the button reads **Add to queue**, and the job starts by itself when its turn comes. It has the
+file, the lines, the voice and the settings you added it with; what you change in Edit later applies only to the next
+job. Edit is free as soon as the job is added: open another file and add that one too.
 
 - **The row** names the file, what is made of it, the language and the voice, and while it is made, the stage with its
   progress. A finished job has play, **Show in folder** and **Open in Edit**. The result is also in Edit's Results.
@@ -1453,7 +1453,8 @@ those a video's subtitles would get (below), cut into the same lines of at most 
 
 - **Subtitles** (off by default) draw the spoken text at the **Bottom** or the **Top**. Results made since this
   version know where each sentence is spoken; for older ones the times are estimated from the text and the pauses in
-  the audio, so nothing has to be transcribed. A redub made by an older version has no text and gets no subtitles.
+  the audio, so nothing has to be transcribed. A result of Edit made by an older version has no text and gets no
+  subtitles.
 - **Pictures:** a black picture, or **Photos**. Photos change at even intervals (10 photos in a 60 s result: every
   6 s); type another start time (seconds or m:ss) for any photo after the first. Each frame is 1920×1080: the photo
   fills the frame blurred behind it and sits on top at its own shape. Phone photos are turned upright. In the photos'
@@ -1694,9 +1695,24 @@ There are five modes.
 | **Subtitle video** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles, over your photos for an audio file. Nothing is spoken again. | No voice. |
 | **Studio** | Splits the sound into tracks, one for each speaker, the music and the other sounds, to mute, cut, add your own audio to and save as one mix. | No voice; the Speech, music and effects module. |
 
+Move the pointer to the right edge of the window, and a button comes out there: **»** hides the right-hand panels in
+Speak and in every mode of Edit, **«** brings them back. Mimvox remembers the choice.
+
 The Style panel on the right (Speed, Expressiveness, Voice match, Quality) is the same as on Speak. Speed and
 Expressiveness do not apply to Convert voice, which keeps the original pace. Subtitle video, and Convert voice with a
 voice that is not trained, hide the panel: none of it applies there.
+
+### Projects
+
+**Projects** on the right lists the files you opened in Edit, the last used first, with the mode and the length. Click one
+to open it as you left it: the transcript as you edited it in each mode, the photos, and the tracks of Studio with your
+changes. A dot marks the file that something is being made of. So you can open another file, or close this one with ×, and
+come back later, also after the app restarts. The list keeps the last 50 files.
+
+The trash button removes a project after asking: the work on it is lost, and your file stays. When the file itself has
+changed since, it opens as a new one.
+
+### The options of a mode
 
 The options of a mode appear once a file is chosen. Choices that are set once and rarely touched are one line each,
 showing what is chosen now: **Accent** (*Native (American) · closest speaker*) and **Output** (*Video with the new
@@ -1785,7 +1801,7 @@ Example: a Ukrainian video into English, keeping the music.
 3. Leave **Output** as it is: the line reads *Video with the new voice · music and sounds kept · original timing*.
 4. Press **Translate & dub**. After the speaking, the progress shows *Mixing your voice with the background* and
    *Writing the video*.
-5. The Done card has **Result** to play it in the app (with its picture over the player bar), **Original** to compare, and **Show in folder**. The result is `outputs/redub_<date>_<time>.mp4`, next to the
+5. The Done card has **Result** to play it in the app (with its picture over the player bar), **Original** to compare, and **Show in folder**. The result is `outputs/edit_<date>_<time>.mp4`, next to the
    audio file of the same name. In **Results** the row has a **Video** badge.
 
 The video keeps its container (MP4, MOV, MKV, WebM, AVI), its subtitles, chapters and metadata; its sound track is
@@ -1886,46 +1902,62 @@ subtitled videos yet* before the first one); each row says *Subtitled* and has *
    Without the **Speech, music and effects** module the mode shows **Install** (about 1.4 GB). In Commercial mode
    it takes no speech that Mimvox made in Personal mode.
 2. Press **Split**. The original file stays as it is. On an RTX 4070 a minute of sound takes about 15 s; on the
-   processor it is slow (10 s of sound took almost 4 minutes on a 16-core processor).
-3. The editor opens: a time scale with a track for each speaker (up to 8), **Music** and **Effects** (every other
-   sound). Singing stays in the music. **Results** is hidden to make room; its button in the row under the tracks shows
-   it again. The **?** next to the time scale says how to use the tracks.
+   processor it is slow (10 s of sound took almost 4 minutes on a 16-core processor). The progress and **Cancel** are
+   where the tracks will be. If something else is being made, the button says **Add to queue**; while the file waits,
+   **Remove** takes it out of the queue and **Open Queue** shows it there.
+3. A time scale opens with a track for each speaker (up to 8), **Music** and **Effects** (every other sound). Singing
+   stays in the music. The **?** next to the time scale says how to use the tracks. For more room, hide the panels at
+   the right with the button at the edge of the window.
    - The player is in the row under the tracks: **Play** plays the mix as edited from the playhead (Space), and the seek
      bar and the playhead move together. Click the scale or a track to move the playhead. While the original or a result
-     plays, the row says so and the playhead stays; **Play** goes back to the mix.
-   - On each track: **Mute**, **Add your own audio at the playhead** (or drop a file on the track: a line shows where it
-     will start) and **Delete the track**.
-   - Drag over a track to choose a part, then press **Delete part** (or Delete). The rest stays where it was.
-   - Drag audio you added to move it along the track; click it and press **Delete part** to take it off.
-   - **Undo** (Ctrl+Z, Cmd+Z on a Mac) takes back each change. **Zoom in** shows less time, for exact cuts.
+     plays, the row says so and the playhead stays; **Play** goes back to the mix. The round knob on the scale moves the
+     playhead too.
+   - On each track: **Play only this track** (also when it is muted), **Mute**, **Change voice** (speakers and tracks
+     you added), **Add your own audio** and **Delete the track**.
+   - Audio you add with **+** gets a thin row under its track and starts at the playhead. **Add track** puts it on a new
+     track instead. You can also drop a file: on a track it goes under that track, on the free space below on a new one,
+     and a line shows where it will start. Drag added audio to move it.
+   - **Change voice** gives the whole track, or only a part of it, one of your voices; the words and the timing stay. It
+     waits its turn in the queue and shows its progress on that part, and you can go on editing. The new voice takes the
+     place of the old one in the track, in another colour, and its name is under the buttons of the track.
+   - **Voice from a file…** in the same menu takes audio or video of one person: Mimvox makes a voice from it, gives it
+     to the track and keeps it in your voices.
+   - Each new voice and each thin row has **Replace** (another voice made of the original sound, or another file) and
+     **Delete**. When a changed voice is deleted, the original sound comes back.
+   - Drag over a track or a thin row to choose a part (on added audio hold Shift), then press **Play part**, **Change
+     voice** or **Delete part** (or the Delete key). With the loop switched on, **Play part** repeats it.
+   - Drag over the time scale to choose a part of all tracks at once: **Play part** plays it as it sounds in the mix, and
+     **Delete part** makes it silent on every track.
+   - The right mouse button opens a menu with what can be done there: with the chosen part, with added audio or a changed
+     voice, or **Add audio here**.
+   - **Undo** (Ctrl+Z, Cmd+Z on a Mac) takes back each change and **Redo** (Ctrl+Shift+Z or Ctrl+Y, Cmd+Shift+Z on a
+     Mac) brings it back.
+   - **Zoom in** shows less time, for exact cuts. Ctrl and the mouse wheel (Cmd on a Mac) zoom at the pointer; Shift and
+     the wheel move along the timeline.
 4. Press **Export**. For a video, choose **Video** to keep its picture, or **Audio**. The button then shows the
    progress; press it again to cancel. The mix is saved as a result, in the **Save as** format, with **Export as…** and
    **Show in folder**. Audio added past the end makes a recording longer; a video keeps its length.
 
-To open another recording, drop it on the wide area with the file's name at the top (or anywhere outside the tracks), or click
-that area.
-The tracks and your changes come back after the app restarts, and also when you open a recording again after working
-on another one. Mimvox keeps the tracks of the 5 recordings you worked on last, and those that
-[the queue](#edit-jobs-in-the-queue) still needs, in the `tracks` folder of its data.
-**Remove the file** (×) next to its name drops your changes: open the recording again to split it anew.
+The tracks of all your [projects](#projects), and those that [the queue](#edit-jobs-in-the-queue) still needs, are in
+the `tracks` folder of Mimvox's data.
 
 ### Supported formats and exporting
 
 - **Input:** WAV, MP3, M4A, AAC, FLAC, OGG, Opus, AIFF, WMA (when your ffmpeg can decode it), and the video formats
   MP4, MKV, MOV, WebM and AVI. From a video, the first audio track is used.
 - **Output:** 44.1 kHz audio (mono, or stereo with a kept stereo background), saved automatically as one file,
-  `outputs/redub_<date>_<time>.wav`, or in the format chosen with **Save as** in the Results header (shared with
+  `outputs/edit_<date>_<time>.wav`, or in the format chosen with **Save as** in the Results header (shared with
   Speak, see [Results and export](#results-and-export)). For a video with **Output: Video with new voice**, also
-  `outputs/redub_<date>_<time>.mp4` (or the source's container) next to it.
+  `outputs/edit_<date>_<time>.mp4` (or the source's container) next to it.
 - **Export as…** on a result converts its audio to WAV, MP3, FLAC, OGG, Opus, M4A or AIFF, makes a video (MP4,
   MKV, WebM, MOV) or saves its text as subtitles (SRT, WebVTT, SBV), as on Speak. A result with a video exports that video, in another container when asked.
 - The **trash** button on a result in the Results list deletes it, after asking, exactly as on Speak: the saved file
   in `outputs` and its playback copy are removed and the row leaves the list. The original file you dropped is never
   touched.
 - **Original** and **Result** play in the [player bar](#the-player-bar); press one again to pause it.
-- The Results list survives a restart, as on Speak: your latest 50 redubs, **Show older** for more. **Original** plays
-  only for redubs made since the app started (the original file is not kept). A redub saved by an older version of
-  the app shows its file name and "Redubbed".
+- The Results list survives a restart, as on Speak: your latest 50 results, **Show older** for more. **Original** plays
+  only for results made since the app started (the original file is not kept). A result saved by an older version of
+  the app shows its file name and "Edited".
 
 Edit uses the GPU like Speak: only one job runs at a time. While something else is being made or a voice trains, the
 button reads **Add to queue**, and the job waits in [the queue](#edit-jobs-in-the-queue).
@@ -2001,8 +2033,8 @@ Everything the app makes lives in one folder (the one you chose during setup; se
       original/part1.wav ...     a recording kept aside while its part uses No noise
       clean/part1.wav ...        a No noise copy kept aside while its part uses Original
       rvc/model.pth, model.index the trained voice model (after training)
-  outputs/                       every generated phrase and redub, one file each (WAV unless "Save as" says otherwise),
-                                 each with a <name>.result.json that lets the Results lists come back after a restart
+  outputs/                       every generated phrase and every result of Edit, one file each (WAV unless
+                                 "Save as" says otherwise), each with a <name>.result.json that lets the Results lists come back after a restart
   logs/engine.log                the engine log
   tmp/                           scratch files, emptied at every engine start (tmp/setup: setup's own)
   cache/uv/                      the Python package cache setup installs from (safe to delete; a move leaves it behind)

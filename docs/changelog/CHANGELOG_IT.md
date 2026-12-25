@@ -110,9 +110,19 @@
   traduzione e addestramento della voce.
 * **Studio, una nuova modalità in Modifica:** divide una registrazione in tracce: una per ogni persona che parla, una
   per la musica e una per gli altri suoni. Puoi silenziare o eliminare una traccia, tagliarne una parte, annullare,
-  mettere il tuo audio su una traccia e spostarlo sulla linea temporale. Il mix si riproduce da qualsiasi punto e si
+  mettere il tuo audio su una traccia e spostarlo sulla linea temporale. Puoi anche dare un'altra voce a una traccia o a
+  una sua parte, con le stesse parole e gli stessi tempi, riprodurre una sola traccia o una sola parte e ripristinare
+  ciò che hai annullato. La nuova voce può essere una delle tue o venire da un file audio o video. Trascina sulla scala
+  dei tempi per riprodurre o eliminare una parte di tutte le tracce insieme. L'audio aggiunto e le voci cambiate sono
+  elencati sotto la loro traccia, dove puoi sostituirli o eliminarli. Il mix si riproduce da qualsiasi punto e si
   esporta come audio o, per un video, con l'immagine originale. Il canto resta con la musica. Installa **Voce, musica ed
   effetti** in **Impostazioni** > **Moduli**.
+* **Progetti in Modifica:** ogni file che apri resta nel nuovo elenco **Progetti** con il tuo lavoro: il testo, le foto,
+  le tracce e la modalità. Apri un altro file e torna quando vuoi.
+* **Più spazio:** porta il puntatore sul bordo destro della finestra: lì un pulsante nasconde il pannello laterale o lo
+  fa tornare. La parte alta di Modifica occupa meno spazio.
+* **I file creati in Modifica hanno un nuovo nome:** un nuovo risultato viene salvato come `edit_<data>_<ora>` invece di
+  `redub_<data>_<ora>`. I risultati precedenti mantengono il loro nome e restano nell'elenco dei risultati.
 * **Normox scrive i numeri in parole:** Parla ha un pannello **Normox** per numeri, date, unità e abbreviazioni.
   **Sostituisci** li scrive in parole, nella forma richiesta dalla frase. **Evidenzia** lascia il testo com'è e la voce
   dice le parole. Funziona su tutto il testo, su una parte selezionata o in automatico mentre scrivi. Fai clic su un

@@ -107,9 +107,19 @@
   treinamento de voz.
 * **Estúdio, um novo modo no Editar:** divide uma gravação em faixas: uma para cada pessoa que fala, uma para a música e
   uma para os outros sons. Você pode silenciar ou excluir uma faixa, cortar uma parte, desfazer, colocar seu próprio
-  áudio em uma faixa e movê-lo na linha do tempo. A mixagem toca a partir de qualquer ponto e é exportada como áudio ou,
-  no caso de um vídeo, com a imagem original. O canto fica com a música. Instale **Fala, música e efeitos** em
-  **Configurações** > **Módulos**.
+  áudio em uma faixa e movê-lo na linha do tempo. Você também pode dar outra voz a uma faixa ou a uma parte dela, com as
+  mesmas palavras e o mesmo ritmo, reproduzir só uma faixa ou uma parte e refazer o que desfez. A nova voz pode ser uma
+  das suas ou vir de um arquivo de áudio ou vídeo. Arraste sobre a escala de tempo para reproduzir ou excluir uma parte
+  de todas as faixas de uma vez. O áudio adicionado e as vozes trocadas aparecem embaixo da faixa, onde você pode
+  substituí-los ou excluí-los. A mixagem toca a partir de qualquer ponto e é exportada como áudio ou, no caso de um
+  vídeo, com a imagem original. O canto fica com a música. Instale **Fala, música e efeitos** em **Configurações** >
+  **Módulos**.
+* **Projetos na edição:** cada arquivo que você abre fica na nova lista **Projetos** com o seu trabalho: o texto, as
+  fotos, as faixas e o modo. Abra outro arquivo e volte quando quiser.
+* **Mais espaço:** leve o ponteiro até a borda direita da janela: um botão ali oculta o painel lateral ou o traz de
+  volta. A parte de cima da edição ocupa menos espaço.
+* **Os arquivos feitos no Editar têm um novo nome:** um novo resultado é salvo como `edit_<data>_<hora>` em vez de
+  `redub_<data>_<hora>`. Os resultados anteriores mantêm o nome e continuam na lista de resultados.
 * **O Normox escreve números por extenso:** Falar tem um painel **Normox** para números, datas, unidades e abreviações.
   **Substituir** escreve-os por extenso, na forma que a frase pede. **Destacar** deixa o texto como está, e a fala diz
   as palavras. Vale para o texto inteiro, para uma parte selecionada ou automaticamente enquanto você digita. Clique em

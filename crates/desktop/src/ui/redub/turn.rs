@@ -6,7 +6,14 @@ use crate::ui::{book, design, history, receivers, setuprun, train};
 use serde::{Deserialize, Serialize};
 
 pub(in crate::ui) static MAKER: Maker = Maker {
-    methods: &["redub.dub", "redub.render", "redub.transcribe", "redub.tracks", "redub.tracks_export"],
+    methods: &[
+        "redub.dub",
+        "redub.render",
+        "redub.transcribe",
+        "redub.tracks",
+        "redub.tracks_export",
+        "redub.tracks_voice",
+    ],
     label: || t("tab.redub"),
     begin,
     cancel,
@@ -38,6 +45,8 @@ struct Notes {
     tracks: Option<editor::Project>,
     /// Size and time of change of the recording that was split.
     stamp: Option<(u64, u64)>,
+    /// The part of a track that gets another voice.
+    voice: Option<editor::Order>,
 }
 
 fn notes(item: &queue::Item) -> Arc<Notes> {
@@ -123,6 +132,83 @@ pub(super) fn add(s: &mut AppState, (method, params): protocol::Request, lang: S
     }
 }
 
+/// Gives a part of a track of the open file another voice, now or in its turn; the sound that plays goes on.
+pub(in crate::ui) fn change_voice(
+    s: &mut AppState,
+    (method, params): protocol::Request,
+    order: editor::Order,
+    voice: &VoiceInfo,
+) {
+    let Some(src) = s.redub.file.clone() else { return };
+    let notes = Notes {
+        mode: RedubMode::Tracks,
+        audio_s: order.length() as f32,
+        personal: editor::personal(s),
+        voice: Some(order),
+        ..Default::default()
+    };
+    s.redub.error = None;
+    let new = NewJob {
+        kind: Kind::Dub,
+        title: src.name,
+        voice_id: voice.id.clone(),
+        voice: voice.name.clone(),
+        lang: String::new(),
+        preset: format!("edit {} voice", mode_key(RedubMode::Tracks)),
+        method,
+        params,
+        source: Some(src.path),
+        about: json!(notes),
+        chapters: None,
+    };
+    let id = jobs::add(s, new);
+    editor::voice_ordered(s, id);
+}
+
+/// A voice that is being made for the tracks of a project, or waits to be.
+pub(in crate::ui) struct VoiceJob {
+    /// In the queue; `None` while the voice itself is made of a file.
+    pub item: Option<u64>,
+    pub order: editor::Order,
+    pub voice: String,
+    /// What it does now, in the words of the tab.
+    pub said: String,
+    /// 0 to 1, when it can be told.
+    pub part: Option<f32>,
+}
+
+pub(in crate::ui) fn voice_jobs(s: &AppState, project: &str) -> Vec<VoiceJob> {
+    let open = |item: &&queue::Item| {
+        makes(item, "redub.tracks_voice")
+            && item.params["project"] == project
+            && matches!(item.status, Status::Waiting | Status::Running)
+    };
+    let job = |item: &queue::Item| {
+        let run = s.redub.run.as_ref().filter(|run| run.item == Some(item.id));
+        let (said, part) = match run {
+            Some(run) => stage_label(run),
+            None => (queue::view::where_it_waits(s, item.id), None),
+        };
+        Some(VoiceJob { item: Some(item.id), order: notes(item).voice.clone()?, voice: item.voice.clone(), said, part })
+    };
+    s.queue.items.iter().filter(open).filter_map(job).collect()
+}
+
+pub(in crate::ui) fn cancel_voice(s: &mut AppState, item: u64) {
+    jobs::stop_or_remove(s, item);
+}
+
+/// The open file is being split into tracks, or waits for that in the queue.
+pub(in crate::ui) fn split_here(s: &AppState) -> Option<&queue::Item> {
+    let file = s.redub.open_file()?;
+    let open = |item: &&queue::Item| {
+        makes(item, "redub.tracks")
+            && source_of(item) == file
+            && matches!(item.status, Status::Waiting | Status::Running)
+    };
+    s.queue.items.iter().find(open)
+}
+
 fn left(s: &AppState, item: &queue::Item) -> (Option<Rate>, f32) {
     let (rate, audio_s) = (book::rate_of(s, &item.preset), notes(item).audio_s);
     let run = s.redub.run.as_ref().filter(|run| run.item == Some(item.id));
@@ -161,6 +247,7 @@ fn send(s: &mut AppState, item: &queue::Item, listed: Option<u64>) -> bool {
         voice_id: item.voice_id.clone(),
         voice: item.voice.clone(),
         mode: notes(item).mode,
+        method: job.method,
         transcribes: job.method == "redub.transcribe",
         ..Default::default()
     });
@@ -177,6 +264,7 @@ fn cannot_make(s: &AppState, item: &queue::Item) -> Option<String> {
     let lacks = |id: &str| !setuprun::has(s, id);
     let missing = match notes.mode {
         _ if makes(item, "redub.transcribe") => None,
+        RedubMode::Tracks if makes(item, "redub.tracks_voice") => convert_lacks(s, voice),
         RedubMode::Dub if makes(item, "redub.dub") && lacks("translation") => Some(t("redub.dub_needs_translation")),
         RedubMode::Convert => convert_lacks(s, voice),
         RedubMode::Tracks if lacks("tracks") => Some(t("redub.tracks_need_module")),
@@ -290,7 +378,7 @@ pub(super) fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             }
             EngineEvent::RedubTranscript { transcript, .. } => on_transcript(s, run, transcript),
             EngineEvent::RedubReview { review, .. } if run.mode == RedubMode::Dub => on_review(s, run, review),
-            EngineEvent::RedubDone { done, .. } => on_done(s, run, done),
+            EngineEvent::RedubDone { done, .. } => on_done(s, run, *done),
             EngineEvent::RedubError { error, .. } | EngineEvent::JobError { error, .. } => {
                 s.redub.run = None;
                 not_made(s, &run, &error);
@@ -444,7 +532,7 @@ impl RedubState {
         })
     }
 
-    fn put_lines(&mut self, mode: RedubMode, lines: SavedText) {
+    pub(super) fn put_lines(&mut self, mode: RedubMode, lines: SavedText) {
         let text = lines.text(&mut self.next_seg);
         if self.mode == mode {
             self.put_text(text);
@@ -491,6 +579,18 @@ pub(super) fn find_tracks(s: &mut AppState) {
     }
 }
 
+/// Lines of the open file that were made while another file was open.
+pub(super) fn find_lines(s: &mut AppState) {
+    let Some(file) = s.redub.open_file().map(Path::to_path_buf) else { return };
+    let of_file = |item: &&queue::Item| item.needed() && source_of(item) == file && notes(item).lines.is_some();
+    let found: Vec<_> = s.queue.items.iter().rev().filter(of_file).map(|item| (item.id, notes(item))).collect();
+    for (id, notes) in found {
+        if let Some(lines) = notes.lines.clone().filter(|_| s.redub.lines_in(notes.mode).is_none()) {
+            s.redub.put_lines(notes.mode, SavedText { item: Some(id), ..lines });
+        }
+    }
+}
+
 fn open_tracks(s: &mut AppState, id: u64) {
     let Some(tracks) = notes_of(s, id).tracks.clone() else { return };
     let folder = tracks_folder(s, &tracks.id);
@@ -525,8 +625,14 @@ fn on_done(s: &mut AppState, run: Run, made: RedubDone) {
         shell::toast(s, Tone::Warning, n);
     }
     let source_personal = notes.personal || file_is_personal(s, &run.file);
-    if let Some(project) = made.project {
-        let project = editor::project(*project, source_personal);
+    if let Some(protocol::ProjectOf::Id(project)) = &made.project {
+        if let (Some(order), Some(added)) = (&notes.voice, made.added.clone()) {
+            editor::voice_made(s, project, order, run.voice_id.clone(), *added);
+        }
+        return done(s, &run, jobs::Made { elapsed_s: made.elapsed_s, ..Default::default() });
+    }
+    if let Some(protocol::ProjectOf::Made(project)) = made.project {
+        let project = editor::Project::new(*project, source_personal);
         let here = s.redub.open_file() == Some(run.file.as_path());
         let needed = !(here && editor::open(s, project.clone()));
         if let Some(id) = run.item.filter(|_| needed) {
@@ -670,6 +776,7 @@ fn what(item: &queue::Item) -> String {
         Some("redub.transcribe") => t("redub.transcribe"),
         Some("redub.tracks") => t("redub.go_tracks"),
         Some("redub.tracks_export") => t("editor.export"),
+        Some("redub.tracks_voice") => t("editor.change_voice"),
         _ if item.params["review"] == true => t("redub.review_first"),
         _ => return mode,
     };
@@ -691,6 +798,7 @@ fn row(s: &AppState, p: Palette, item: &queue::Item) -> Row {
         Status::Failed => item.error.clone().into_iter().collect(),
         Status::Done => match &ready {
             Some(ready) => vec![ready.clone(), what(item)],
+            None if makes(item, "redub.tracks_voice") => vec![what(item), item.voice.clone()],
             None if item.path.is_none() => vec![what(item)],
             None => {
                 let made = mode_past_first(Some(notes.mode), notes.to.as_deref());
@@ -763,9 +871,64 @@ pub(super) fn demo(s: &mut AppState, method: &'static str, (stage, pct): (&str, 
         voice_id: item.voice_id.clone(),
         voice: item.voice.clone(),
         mode: s.redub.mode,
+        method,
         transcribes: method == "redub.transcribe",
         ..Default::default()
     });
+}
+
+/// The picked part of a track gets the voice "Studio take".
+pub(in crate::ui) fn demo_voice(s: &mut AppState) {
+    let (Some(order), Some(voice)) = (editor::demo_order(s), s.shell.voices.iter().find(|v| v.id == "pro").cloned())
+    else {
+        return;
+    };
+    let src = s.redub.file.clone().expect("a file");
+    let project = s.redub.editor.project.as_ref().map(|p| p.id.clone());
+    let notes = Notes { mode: RedubMode::Tracks, voice: Some(order), ..Default::default() };
+    let id = s.queue.add_job(
+        NewJob {
+            kind: Kind::Dub,
+            title: src.name.clone(),
+            voice_id: voice.id.clone(),
+            voice: voice.name.clone(),
+            lang: String::new(),
+            preset: String::new(),
+            method: "redub.tracks_voice",
+            params: json!({ "project": project }),
+            source: Some(src.path.clone()),
+            about: json!(notes),
+            chapters: None,
+        },
+        0.0,
+    );
+    s.queue.started(id);
+    s.redub.run = Some(Run {
+        req: 1,
+        job: Some("job1".into()),
+        started: -8.0,
+        stage: "convert".into(),
+        pct: 46.0,
+        item: Some(id),
+        file: src.path,
+        name: src.name,
+        voice_id: voice.id,
+        voice: voice.name,
+        mode: RedubMode::Tracks,
+        method: "redub.tracks_voice",
+        ..Default::default()
+    });
+}
+
+/// The open file waits to be split while another job is made.
+pub(super) fn demo_split_waits(s: &mut AppState) {
+    let file = s.redub.file.clone();
+    demo_video(s);
+    s.redub.mode = RedubMode::Subtitles;
+    demo(s, "redub.render", ("subtitles", 30.0), -9.0);
+    s.redub.mode = RedubMode::Tracks;
+    s.redub.file = file;
+    demo_item(s, "redub.tracks");
 }
 
 /// An Edit job in every state, among a text and a book.

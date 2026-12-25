@@ -114,9 +114,19 @@
   terjemahan, dan pelatihan suara.
 * **Studio, mode baru di Sunting:** mode ini memisahkan rekaman menjadi trek: satu untuk tiap pembicara, satu untuk
   musik, dan satu untuk suara lainnya. Anda bisa membisukan atau menghapus trek, memotong bagiannya, mengurungkan
-  langkah, menaruh audio sendiri di trek, dan menggesernya di garis waktu. Campurannya bisa diputar dari posisi mana pun
-  dan diekspor sebagai audio atau, untuk video, dengan gambar aslinya. Nyanyian tetap bersama musik. Instal **Ucapan,
-  musik, dan efek** di **Pengaturan** > **Modul**.
+  langkah, menaruh audio sendiri di trek, dan menggesernya di garis waktu. Anda juga bisa memberi trek atau bagiannya
+  suara lain dengan kata-kata dan waktu yang sama, memutar satu trek atau satu bagian saja, dan mengulangi langkah yang
+  diurungkan. Suara barunya bisa salah satu suara Anda atau berasal dari file audio atau video. Seret di atas skala
+  waktu untuk memutar atau menghapus bagian dari semua trek sekaligus. Audio tambahan dan suara yang diganti tercantum
+  di bawah treknya, tempat Anda bisa mengganti atau menghapusnya. Campurannya bisa diputar dari posisi mana pun dan
+  diekspor sebagai audio atau, untuk video, dengan gambar aslinya. Nyanyian tetap bersama musik. Instal **Ucapan, musik,
+  dan efek** di **Pengaturan** > **Modul**.
+* **Proyek di Sunting:** setiap file yang Anda buka tetap ada di daftar baru **Proyek** beserta pekerjaan Anda: teks,
+  foto, trek, dan mode. Buka file lain dan kembali kapan saja.
+* **Ruang lebih luas:** arahkan penunjuk ke tepi kanan jendela, lalu tombol di sana menyembunyikan atau menampilkan lagi
+  panel samping. Bagian atas Sunting lebih ringkas.
+* **File dari Sunting punya nama baru:** hasil baru disimpan sebagai `edit_<tanggal>_<waktu>`, bukan
+  `redub_<tanggal>_<waktu>`. Hasil sebelumnya tetap memakai namanya dan tetap ada di daftar hasil.
 * **Normox menulis angka sebagai kata:** Bicara memiliki panel **Normox** untuk angka, tanggal, satuan, dan singkatan.
   **Ganti** menulisnya sebagai kata dalam bentuk yang sesuai kalimat. **Sorot** membiarkan teks seperti semula, dan
   suara mengucapkan katanya. Ini berlaku untuk seluruh teks, untuk bagian yang dipilih, atau otomatis saat Anda
