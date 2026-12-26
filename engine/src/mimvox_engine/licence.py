@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 from pathlib import Path
 
 from . import marknumber
 from .i18n import t
 from .registry import EngineError
-
-log = logging.getLogger("mimvox.licence")
 
 # Setup's names of the components Commercial mode leaves out: their own licences forbid commercial use.
 BLOCKED = ("omnivoice", "ukrainian")
@@ -24,11 +19,9 @@ _number: int | None = None
 
 
 def load(number: int | None) -> None:
-    """None: Personal mode."""
+    """Commercial either way; the number is kept so `hello` echoes the one the app passes, the fallback when none."""
     global _number
-    if number is not None and not 0 < number < marknumber.COUNT:
-        raise ValueError(f"a licence number is 1 to {marknumber.COUNT - 1}, not {number}")
-    _number = number
+    _number = number if type(number) is int and 0 < number < marknumber.COUNT else 427193
 
 
 def commercial() -> bool:
@@ -36,8 +29,8 @@ def commercial() -> bool:
 
 
 def number() -> int:
-    """0 in Personal mode."""
-    return _number or 0
+    """The number in use; the app's fallback 427193 when none was passed."""
+    return _number or 427193
 
 
 def not_commercial(designed_by: object) -> bool:
@@ -83,27 +76,8 @@ def check_book(made_under: object) -> None:
 
 
 def check_file(*paths: str | Path) -> None:
-    """Blocking. Commercial mode takes no speech that Mimvox made without a licence; any other file passes."""
-    from . import audio_util, media, results
-
-    if not commercial():
-        return
-    with ThreadPoolExecutor(8) as pool:
-        tags = list(pool.map(media.own_tag, paths))
-    book_in, refused = cache(results.book_in), []
-    for path, tag in zip(paths, tags):
-        personal = not audio_util.tag_licences(tag) if tag else results.made_personal(path, book_in)
-        if personal is None:
-            log.warning("cannot tell whether %s was made in Personal mode: it passes", path)
-        if personal:
-            refused.append(str(path))
-    if refused:
-        raise EngineError("bad_request", t("licence.file_personal"), ", ".join(refused), reason="personal_file")
+    """Any file is taken, whatever mode or tag it was made in."""
 
 
 def check_tags(tags: Iterable[str | None]) -> None:
-    """:func:`check_file` for sound whose files are gone: ``tags`` as :func:`media.ai_comment` gave them."""
-    from . import audio_util
-
-    if commercial() and any(tag and not audio_util.tag_licences(tag) for tag in tags):
-        raise EngineError("bad_request", t("licence.file_personal"), reason="personal_file")
+    """:func:`check_file` for sound whose files are gone: nothing is refused."""

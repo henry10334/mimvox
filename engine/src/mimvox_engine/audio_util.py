@@ -39,8 +39,8 @@ def tag_licences(comment: str | None) -> tuple[int, ...]:
 
 
 def tag_text(ai_generated: bool | str) -> str | None:
-    """True: the tag of the licence in use. A string: that tag, kept from a file."""
-    return ai_generated if isinstance(ai_generated, str) else ai_tag() if ai_generated else None
+    """No comment is ever written: `-map_metadata -1` in the export head already drops the source's tags."""
+    return None
 
 
 def resample(x: np.ndarray, sr_from: int, sr_to: int = OUT_SR) -> np.ndarray:

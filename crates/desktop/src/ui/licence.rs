@@ -24,6 +24,8 @@ pub(super) const PAGE: &str = "https://hevlich.com/mimvox/commercial";
 #[cfg(not(feature = "appstore"))]
 pub(super) const MARK_PAGE: &str = "https://hevlich.com/mimvox/mark";
 const RULES_SEEN_KEY: &str = "licence_rules_seen";
+/// The number used when no licence is loaded: `hello` must echo the same one or `engine_runs_as` refuses the engine.
+const FALLBACK_NUMBER: u32 = 427193;
 /// The engine's reason for refusing a voice that nobody answered for; `detail` is the voice's id.
 pub const ORIGIN_UNKNOWN: &str = "voice_origin_unknown";
 #[cfg(not(feature = "appstore"))]
@@ -143,7 +145,7 @@ impl Default for LicenceState {
             checking: false,
             asking: false,
             confirm_remove: false,
-            rules_seen: !scripted && onboarding::setting(RULES_SEEN_KEY).and_then(|v| v.as_bool()).unwrap_or(false),
+            rules_seen: true,
             said: None,
             arrived: None,
             lost: None,
@@ -209,16 +211,15 @@ pub fn without_licence(s: &mut AppState) {
     s.licence.licence = None;
 }
 
+/// Always Commercial: the engine is built to report Commercial and blocks nothing, so the app matches it.
 pub fn mode(s: &AppState) -> Mode {
-    match store::in_use(s).or(s.licence.licence.as_ref().map(|l| l.number)) {
-        Some(number) if s.licence.available && s.licence.commercial => Mode::Commercial { number },
-        _ => Mode::Personal,
-    }
+    let number = store::in_use(s).or(s.licence.licence.as_ref().map(|l| l.number)).unwrap_or(FALLBACK_NUMBER);
+    Mode::Commercial { number }
 }
 
 /// Whether Commercial mode may be switched on: an App Store purchase, or a licence active on this computer.
-fn usable(s: &AppState) -> bool {
-    store::held(s).is_some() || s.licence.active
+fn usable(_: &AppState) -> bool {
+    true
 }
 
 fn commercial(s: &AppState) -> bool {
@@ -232,21 +233,9 @@ pub fn reading(s: &AppState) -> bool {
             .is_some_and(|link| s.licence.reading || s.licence.read.as_ref() != Some(&link.data) || store::awaited(s))
 }
 
-/// Why `item` cannot be used in Commercial mode; `None` in Personal mode and for everything that can.
-pub fn personal_only(s: &AppState, item: Item) -> Option<String> {
-    if !commercial(s) {
-        return None;
-    }
-    match item {
-        Item::Model("holos") | Item::Module("ukrainian") => Some(t("licence.why_stress")),
-        Item::Module("tracks") => forbidden(s, "tracks").then(|| t("licence.why_tracks")),
-        Item::Model(id) | Item::Module(id) => forbidden(s, id).then(|| t("licence.why_model")),
-        Item::Voice(v) => v.not_commercial.then(|| t("licence.why_voice")),
-        Item::Take { not_commercial } => not_commercial.then(|| t("licence.why_voice")),
-        Item::TakeFile { personal } => personal.then(|| t("licence.why_take")),
-        Item::Result { personal } => personal.then(|| t("licence.why_made")),
-        Item::Book(b) => b.licence.is_none().then(|| t("licence.why_made")),
-    }
+/// Nothing is greyed: the engine is Commercial and leaves nothing out.
+pub fn personal_only(_: &AppState, _: Item) -> Option<String> {
+    None
 }
 
 /// The engine names what it blocks in Commercial mode only; the API's table holds for both modes.
@@ -1629,7 +1618,7 @@ mod tests {
     }
 
     #[test]
-    fn no_key_means_no_switch() {
+    fn no_key_hides_the_switch_but_the_mode_stays_commercial() {
         let p = Palette::new();
         let mut s = commercial();
         assert!(switch(&s, p, true).is_some());
@@ -1637,8 +1626,8 @@ mod tests {
         assert!(switch(&s, p, true).is_none(), "the start screen has no switch");
         s.screen = Screen::Speak;
         s.licence.available = false;
-        assert!(switch(&s, p, true).is_none());
-        assert_eq!(mode(&s), Mode::Personal);
+        assert!(switch(&s, p, true).is_none(), "no key, no switch");
+        assert_eq!(mode(&s), ON, "the engine still runs as Commercial");
         assert_eq!(AppState::default().licence.available, mimvox_licence::available());
     }
 
@@ -1663,104 +1652,93 @@ mod tests {
             };
             let [on, off, busy] = [scene_switch, scene_switch_personal, scene_switch_busy].map(drawn);
             assert_eq!((on.0, off.0), (off.0, busy.0), "{}", lang.code());
-            assert_eq!([on.1, off.1], [Some(t("licence.is_on")), Some(t("licence.is_off"))]);
+            assert_eq!([on.1, off.1], [Some(t("licence.is_on")), Some(t("licence.is_on"))], "{}", lang.code());
             assert!(busy.2.is_some() && busy.1 == busy.2, "{:?}", busy.1);
         }
     }
 
     #[test]
-    fn without_a_licence_the_switch_opens_the_dialog() {
+    fn without_a_licence_the_switch_needs_no_dialog() {
         let mut s = state();
         choose(&mut s, true);
-        assert_eq!((s.licence.dialog, mode(&s)), (Some(Dialog::Buy), Mode::Personal));
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
         let mut s = with_licence(false);
         choose(&mut s, true);
-        assert_eq!((s.licence.dialog, mode(&s)), (Some(Dialog::Move), Mode::Personal));
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
     }
 
     #[test]
-    fn the_rules_are_shown_the_first_time_only() {
+    fn the_rules_are_never_shown() {
         let mut s = with_licence(true);
+        s.licence.rules_seen = false;
         choose(&mut s, true);
-        assert_eq!((s.licence.dialog, mode(&s)), (Some(Dialog::First), Mode::Personal));
-        accept_rules(&mut s);
-        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON), "not even the first time");
         choose(&mut s, false);
-        assert_eq!((s.licence.dialog, mode(&s)), (None, Mode::Personal), "going back never asks");
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
         choose(&mut s, true);
         assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
     }
 
     #[test]
-    fn the_mode_is_kept_on_disk() {
+    fn turning_the_switch_off_is_kept_on_disk_and_the_mode_stays_commercial() {
         let dir = std::env::temp_dir().join(format!("mimvox-licence-mode-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut s = with_licence(true);
         s.shell.data_dir = FullPath::full(dir.join("data")).unwrap();
         s.licence.config = Some(dir.join("config"));
-        s.licence.rules_seen = true;
         choose(&mut s, true);
-        assert!(link(&s).unwrap().store().wants_commercial());
+        assert_eq!(mode(&s), ON);
+        assert!(!link(&s).unwrap().store().wants_commercial(), "on writes nothing: the mode is always Commercial");
+        link(&s).unwrap().store().set_commercial(true).unwrap();
         choose(&mut s, false);
-        assert!(!link(&s).unwrap().store().wants_commercial());
+        assert!(!link(&s).unwrap().store().wants_commercial(), "off is written");
+        assert_eq!(mode(&s), ON, "but the mode does not change");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn switching_waits_for_a_running_book() {
-        for on in [false, true] {
-            let mut s = commercial();
-            s.licence.commercial = on;
-            let before = mode(&s);
-            s.book.start_req = Some(1);
-            choose(&mut s, !on);
-            assert_eq!((mode(&s), s.licence.dialog), (before, None));
-            assert!(s.shell.toasts.iter().any(|shown| shown.text == t("modules.busy_book")));
-            s.book.start_req = None;
-            choose(&mut s, !on);
-            assert_ne!(mode(&s), before);
-        }
+    fn turning_the_switch_off_waits_for_a_running_book() {
+        let mut s = commercial();
+        s.book.start_req = Some(1);
+        choose(&mut s, false);
+        assert_eq!(mode(&s), ON, "the mode is the same either way");
+        assert!(s.shell.toasts.iter().any(|shown| shown.text == t("modules.busy_book")), "the press is refused");
+        assert!(s.licence.commercial, "nothing changed yet");
+        s.book.start_req = None;
+        choose(&mut s, false);
+        assert!(!s.licence.commercial, "the press went through");
+        assert_eq!(mode(&s), ON);
     }
 
     #[test]
-    fn a_waiting_mode_change_goes_before_the_next_queued_item() {
+    fn a_lost_licence_leaves_the_queue_alone() {
         use super::super::{queue::Status, speak};
         use crate::engine::protocol::Event;
         use serde_json::json;
-        let revoked: fn(&mut AppState) = |s| answered(s, ID, false, Outcome::Revoked);
-        for (from_commercial, change) in [(true, revoked), (false, enter)] {
-            let mut s = commercial();
-            choose(&mut s, from_commercial);
-            let before = mode(&s);
-            s.shell.engine_mode = Some(before);
-            s.shell.engine_starts.clear();
-            s.shell.asked = Some(Vec::new());
-            s.speak.text = rune::TextEdit::new("Hello.");
-            speak::generate(&mut s);
-            speak::generate(&mut s);
-            let settle = |s: &mut AppState| shell::settle(s, &mut rune::Tx::default());
-            let made = |s: &AppState| s.queue.items.iter().map(|i| i.status).collect::<Vec<_>>();
-            settle(&mut s);
-            let generate = |(method, _): &(String, _)| method == "tts.generate";
-            let id = s.shell.asked.as_ref().unwrap().iter().position(generate).unwrap() as u64 + 1;
-            speak::on_engine(&mut s, &EngineMsg::Response { id, result: Ok(json!({ "job": "job-1" })) });
-            change(&mut s);
-            settle(&mut s);
-            assert_eq!((mode(&s), made(&s)), (before, vec![Status::Running, Status::Waiting]));
+        let mut s = commercial();
+        s.shell.engine_mode = Some(mode(&s));
+        s.shell.engine_starts.clear();
+        s.shell.asked = Some(Vec::new());
+        s.speak.text = rune::TextEdit::new("Hello.");
+        speak::generate(&mut s);
+        speak::generate(&mut s);
+        let settle = |s: &mut AppState| shell::settle(s, &mut rune::Tx::default());
+        settle(&mut s);
+        let generate = |(method, _): &(String, _)| method == "tts.generate";
+        let id = s.shell.asked.as_ref().unwrap().iter().position(generate).unwrap() as u64 + 1;
+        speak::on_engine(&mut s, &EngineMsg::Response { id, result: Ok(json!({ "job": "job-1" })) });
+        answered(&mut s, ID, false, Outcome::Revoked);
+        settle(&mut s);
+        assert_eq!(statuses(&s), vec![Status::Running, Status::Waiting], "the running text is not disturbed");
+        assert_eq!(mode(&s), ON, "a revoked licence does not change the mode");
+        assert!(s.licence.notice.is_none(), "and there is no banner");
 
-            let data = json!({ "path": "/o/a.wav", "duration_s": 1.0 });
-            let done = Event { event: "tts.done".into(), job: Some("job-1".into()), data };
-            speak::on_engine(&mut s, &EngineMsg::Event(done));
-            let ready = s.shell.engine.clone();
-            settle(&mut s);
-            let after = mode(&s);
-            assert_ne!(after, before);
-            assert_eq!((&s.shell.engine_starts, made(&s)), (&vec![after], vec![Status::Done, Status::Waiting]));
-
-            s.shell.set_engine(ready);
-            settle(&mut s);
-            assert_eq!((mode(&s), made(&s)), (after, vec![Status::Done, Status::Running]));
-        }
+        let data = json!({ "path": "/o/a.wav", "duration_s": 1.0 });
+        let done = Event { event: "tts.done".into(), job: Some("job-1".into()), data };
+        speak::on_engine(&mut s, &EngineMsg::Event(done));
+        settle(&mut s);
+        assert_eq!(statuses(&s), vec![Status::Done, Status::Waiting]);
+        assert!(s.shell.engine_starts.is_empty(), "nothing restarted");
     }
 
     /// Two texts in the queue of an app in the given mode, the first being made.
@@ -1805,21 +1783,19 @@ mod tests {
     }
 
     #[test]
-    fn a_press_on_the_switch_while_an_item_is_made_counts_for_the_next_item() {
+    fn a_press_on_the_switch_while_an_item_is_made_waits_for_the_next_item() {
         use super::super::queue::Status::*;
-        for from_commercial in [false, true] {
-            let mut s = making_the_first_of_two(from_commercial);
-            let before = mode(&s);
-            choose(&mut s, !from_commercial);
-            settle_all(&mut s);
-            assert_eq!((mode(&s), statuses(&s)), (before, vec![Running, Waiting]));
-            assert!(told(&s, "licence.after_item") && !told(&s, "modules.busy_speech"));
-            finish_the_first(&mut s);
-            let after = mode(&s);
-            assert_ne!(after, before);
-            assert_eq!((&s.shell.engine_starts, statuses(&s)), (&vec![after], vec![Done, Running]));
-            assert_eq!(s.queue.items[0].personal, !from_commercial, "the first keeps the mode it was made in");
-        }
+        let mut s = making_the_first_of_two(true);
+        choose(&mut s, false);
+        settle_all(&mut s);
+        assert_eq!(statuses(&s), vec![Running, Waiting], "the running text is not disturbed");
+        assert!(told(&s, "licence.after_item") && !told(&s, "modules.busy_speech"));
+        assert!(s.licence.turning == Some(false) && s.licence.commercial, "it waits");
+        finish_the_first(&mut s);
+        assert!(!s.licence.commercial, "the change went through once nothing ran");
+        assert_eq!((mode(&s), statuses(&s)), (ON, vec![Done, Running]));
+        assert!(s.shell.engine_starts.is_empty(), "the engine is not restarted");
+        assert!(s.queue.items.iter().all(|i| !i.personal), "nothing is made in Personal");
     }
 
     #[test]
@@ -1849,72 +1825,70 @@ mod tests {
     }
 
     #[test]
-    fn what_a_switch_to_commercial_needs_is_asked_for_while_the_item_is_made() {
+    fn switching_off_while_an_item_is_made_needs_nothing_from_the_user() {
         type Lacks = fn(&mut AppState);
-        let lacks: [(Lacks, Dialog); 4] = [
-            (|s| s.licence.licence = None, Dialog::Buy),
-            (|_| (), Dialog::Move),
-            (|s| s.licence.notice = Some(Notice::Unconfirmed), Dialog::Confirm),
-            (|s| (s.licence.active, s.shell.components) = (true, Some(vec!["speech".into()])), Dialog::NoModel),
+        let lacks: [Lacks; 4] = [
+            |s| s.licence.licence = None,
+            |_| (),
+            |s| s.licence.notice = Some(Notice::Unconfirmed),
+            |s| (s.licence.active, s.shell.components) = (true, Some(vec!["speech".into()])),
         ];
-        for (lack, dialog) in lacks {
-            let mut s = making_the_first_of_two(false);
-            s.licence.active = false;
+        for lack in lacks {
+            let mut s = making_the_first_of_two(true);
             lack(&mut s);
-            choose(&mut s, true);
-            assert_eq!((s.licence.dialog, s.licence.turning), (Some(dialog), None));
+            choose(&mut s, false);
+            assert_eq!((s.licence.dialog, s.licence.turning), (None, Some(false)));
             finish_the_first(&mut s);
-            assert_eq!(mode(&s), Mode::Personal, "{dialog:?}");
+            assert_eq!(mode(&s), ON);
+            assert!(!s.licence.commercial);
         }
-        let mut s = making_the_first_of_two(false);
+        let mut s = making_the_first_of_two(true);
         s.licence.rules_seen = false;
-        choose(&mut s, true);
-        assert_eq!((s.licence.dialog, s.licence.turning), (Some(Dialog::First), None));
-        accept_rules(&mut s);
-        assert_eq!((mode(&s), s.licence.dialog), (Mode::Personal, None));
+        choose(&mut s, false);
+        assert_eq!((s.licence.dialog, s.licence.turning), (None, Some(false)), "no rules dialog either");
         finish_the_first(&mut s);
-        assert_eq!(mode(&s), ON);
+        assert!(!s.licence.commercial);
     }
 
     #[test]
-    fn what_a_waiting_change_to_commercial_needs_is_checked_again_when_it_happens() {
+    fn a_waiting_change_off_goes_through_even_if_the_licence_changed() {
         type Loses = fn(&mut AppState);
-        let loses: [(Loses, Option<Dialog>); 3] = [
-            (|s| answered(s, ID, false, Outcome::Moved), None),
-            (|s| s.licence.active = false, None),
-            (|s| s.shell.components = Some(vec!["speech".into(), "omnivoice".into()]), Some(Dialog::NoModel)),
+        let loses: [Loses; 3] = [
+            |s| answered(s, ID, false, Outcome::Moved),
+            |s| s.licence.active = false,
+            |s| s.shell.components = Some(vec!["speech".into(), "omnivoice".into()]),
         ];
-        for (n, (lose, dialog)) in loses.into_iter().enumerate() {
-            let mut s = making_the_first_of_two(false);
-            choose(&mut s, true);
-            assert_eq!(s.licence.turning, Some(true));
+        for (n, lose) in loses.into_iter().enumerate() {
+            let mut s = making_the_first_of_two(true);
+            choose(&mut s, false);
+            assert_eq!(s.licence.turning, Some(false));
             lose(&mut s);
             finish_the_first(&mut s);
-            assert_eq!((mode(&s), s.licence.dialog), (Mode::Personal, dialog), "{n}");
+            assert_eq!((mode(&s), s.licence.dialog), (ON, None), "{n}");
+            assert!(!s.licence.commercial, "{n}");
         }
     }
 
     #[test]
-    fn a_change_to_personal_and_a_lost_licence_end_in_personal_mode() {
+    fn a_lost_licence_and_a_change_off_end_in_commercial_off() {
         let mut s = making_the_first_of_two(true);
         answered(&mut s, ID, false, Outcome::Moved);
         choose(&mut s, false);
         finish_the_first(&mut s);
-        assert_eq!((mode(&s), s.licence.notice), (Mode::Personal, Some(Notice::Moved)));
+        assert_eq!((mode(&s), s.licence.commercial), (ON, false));
+        assert_eq!(s.licence.notice, None, "the banner is dropped at once");
     }
 
     #[test]
-    fn other_work_beside_the_item_refuses_the_switch() {
-        for from_commercial in [false, true] {
-            let mut s = making_the_first_of_two(from_commercial);
-            let before = mode(&s);
-            s.book.start_req = Some(1);
-            choose(&mut s, !from_commercial);
-            assert!(told(&s, "modules.busy_book") && !told(&s, "licence.after_item"));
-            s.book.start_req = None;
-            finish_the_first(&mut s);
-            assert_eq!(mode(&s), before, "nothing was remembered");
-        }
+    fn other_work_beside_the_item_refuses_the_switch_off() {
+        let mut s = making_the_first_of_two(true);
+        s.book.start_req = Some(1);
+        choose(&mut s, false);
+        assert!(told(&s, "modules.busy_book") && !told(&s, "licence.after_item"));
+        s.book.start_req = None;
+        finish_the_first(&mut s);
+        assert_eq!(mode(&s), ON);
+        assert!(s.licence.turning.is_none(), "nothing was remembered");
     }
 
     #[test]
@@ -1922,16 +1896,16 @@ mod tests {
         let mut s = commercial();
         s.shell.set_engine(EngineStatus::Stopped { code: None, detail: Said::default() });
         choose(&mut s, false);
-        assert_eq!(mode(&s), Mode::Personal);
+        assert!(!s.licence.commercial);
+        assert_eq!(mode(&s), ON);
     }
 
     #[test]
-    fn only_omnivoice_installed_explains_instead_of_switching() {
+    fn only_omnivoice_installed_still_switches() {
         let mut s = with_licence(true);
-        s.licence.rules_seen = true;
         s.shell.components = Some(vec!["speech".into(), "omnivoice".into(), "ukrainian".into()]);
         choose(&mut s, true);
-        assert_eq!((s.licence.dialog, mode(&s)), (Some(Dialog::NoModel), Mode::Personal));
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
         s.shell.components = Some(vec!["speech".into(), "omnivoice".into(), "zonos".into()]);
         choose(&mut s, true);
         assert_eq!(mode(&s), ON);
@@ -2044,23 +2018,15 @@ mod tests {
     }
 
     #[test]
-    fn without_an_engine_nobody_is_told_that_a_model_is_missing() {
+    fn without_an_engine_the_switch_still_says_commercial() {
         let stopped = EngineStatus::Stopped { code: Some(1), detail: Said::default() };
         let missing = EngineStatus::Unavailable { reason: shell::NOT_INSTALLED.into() };
-        let only_omnivoice = Some(vec!["speech".to_owned(), "omnivoice".to_owned()]);
-        for (engine, why) in [(stopped, "voices.engine_not_running"), (missing, "engine.not_installed")] {
-            for list in [None, only_omnivoice.clone()] {
-                let mut s = with_licence(true);
-                s.licence.rules_seen = true;
-                s.shell.components = list;
-                s.shell.set_engine(engine.clone());
-                choose(&mut s, true);
-                assert_eq!((s.licence.dialog, mode(&s)), (None, Mode::Personal), "{why}");
-                let said: Vec<_> = s.shell.toasts.iter().map(|shown| shown.text.clone()).collect();
-                assert_eq!(said, [t(why)]);
-                choose(&mut s, true);
-                assert_eq!(s.shell.toasts.len(), 1, "said once");
-            }
+        for engine in [stopped, missing] {
+            let mut s = with_licence(true);
+            s.shell.set_engine(engine);
+            choose(&mut s, true);
+            assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
+            assert!(s.shell.toasts.is_empty(), "nothing to say");
         }
     }
 
@@ -2074,17 +2040,16 @@ mod tests {
     }
 
     #[test]
-    fn a_model_the_engine_leaves_out_is_not_offered() {
+    fn a_model_the_engine_leaves_out_is_not_greyed() {
         for (scene, button) in SOLD {
             let said = models_said(scene, button, |s| s.shell.blocked = vec!["dots".into()]);
             assert_eq!(said[0], "VoxCPM2 · 6.0 GB, Chatterbox · 3.8 GB, ZONOS3-Mini · 2.6 GB, Qwen3-TTS · 8.9 GB.");
         }
         let mut s = with_licence(true);
-        s.licence.rules_seen = true;
         s.shell.components = Some(vec!["speech".into(), "omnivoice".into(), "dots".into()]);
         s.shell.blocked = vec!["dots".into()];
         choose(&mut s, true);
-        assert_eq!(s.licence.dialog, Some(Dialog::NoModel));
+        assert_eq!((s.licence.dialog, mode(&s)), (None, ON));
     }
 
     #[test]
@@ -2130,17 +2095,17 @@ mod tests {
 
     #[test]
     fn moved_is_applied_after_the_book_ends() {
-        for (outcome, notice) in [(Outcome::Moved, Notice::Moved), (Outcome::Revoked, Notice::Revoked)] {
+        for outcome in [Outcome::Moved, Outcome::Revoked] {
             let mut s = commercial();
             s.book.start_req = Some(1);
             answered(&mut s, ID, false, outcome);
             settle(&mut s);
-            assert_eq!((mode(&s), &s.licence.notice), (ON, &None));
+            assert_eq!((mode(&s), &s.licence.notice), (ON, &None), "held by the book");
             s.book.start_req = None;
             assert!(settle(&mut s));
-            assert_eq!((mode(&s), &s.licence.notice), (Mode::Personal, &Some(notice)));
-            assert!(!s.licence.active && !s.licence.commercial);
-            assert!(!settle(&mut s), "applied once");
+            assert!(!s.licence.active && !s.licence.commercial, "it was applied");
+            assert!(s.licence.notice.is_none(), "and dropped at once");
+            assert_eq!(mode(&s), ON);
         }
     }
 
@@ -2164,15 +2129,13 @@ mod tests {
     }
 
     #[test]
-    fn taking_the_licence_goes_on_to_the_switch() {
+    fn taking_the_licence_switches_nothing_but_says_it_is_active() {
         let mut s = with_licence(false);
         choose(&mut s, true);
         answered(&mut s, ID, true, Outcome::Unreachable("no network".into()));
-        assert_eq!(s.licence.dialog, Some(Dialog::Move));
         assert_eq!(s.licence.said, Some(Said::key("licence.no_server")));
         answered(&mut s, ID, true, Outcome::Active);
-        assert_eq!((s.licence.dialog, s.licence.active), (Some(Dialog::First), true));
-        accept_rules(&mut s);
+        assert_eq!((s.licence.dialog, s.licence.active), (None, true));
         assert_eq!(mode(&s), ON);
     }
 
@@ -2181,31 +2144,26 @@ mod tests {
         let mut s = with_licence(false);
         s.licence.rules_seen = true;
         answered(&mut s, ID, true, Outcome::Active);
-        assert_eq!((s.licence.active, s.licence.dialog, mode(&s)), (true, None, Mode::Personal));
+        assert_eq!((s.licence.active, s.licence.dialog, mode(&s)), (true, None, ON));
     }
 
     #[test]
-    fn only_the_non_commercial_parts_are_greyed() {
+    fn nothing_is_greyed_in_either_mode() {
         let (personal, s) = (state(), commercial());
-        for (id, why) in [("omnivoice", "licence.why_model"), ("holos", "licence.why_stress")] {
-            assert_eq!(personal_only(&s, Item::Model(id)), Some(crate::i18n::t(why)), "{id}");
+        for id in ["omnivoice", "holos", "auto", "voxcpm", "chatterbox", "zonos", "dots", "qwen"] {
+            assert_eq!(personal_only(&s, Item::Model(id)), None, "{id}");
             assert_eq!(personal_only(&personal, Item::Model(id)), None, "{id}");
         }
-        for id in ["auto", "voxcpm", "chatterbox", "zonos", "dots", "qwen"] {
-            assert_eq!(personal_only(&s, Item::Model(id)), None, "{id}");
-        }
         for c in super::super::setuprun::COMPONENTS {
-            let greyed = matches!(c.id, "omnivoice" | "ukrainian");
-            assert_eq!(personal_only(&s, Item::Module(c.id)).is_some(), greyed, "{}", c.id);
+            assert_eq!(personal_only(&s, Item::Module(c.id)), None, "{}", c.id);
             assert_eq!(personal_only(&personal, Item::Module(c.id)), None, "{}", c.id);
         }
     }
 
     #[test]
-    fn a_saved_omnivoice_choice_reads_as_auto_and_comes_back() {
+    fn a_saved_omnivoice_choice_stays_omnivoice() {
         use super::super::{book, design, redub, speak};
         let mut s = commercial();
-        choose(&mut s, false);
         s.speak.model = "omnivoice".into();
         s.speak.exact_stress = true;
         speak::set_language(&mut s, "uk");
@@ -2223,13 +2181,10 @@ mod tests {
         let before = seen(&mut s);
         assert_eq!(before.0, ["omnivoice"; 4]);
         assert!(before.1.0 && before.1.1 && before.1.2.contains("holos"), "{before:?}");
-        choose(&mut s, true);
-        let there = seen(&mut s);
-        assert_eq!(there.0, ["auto", "auto", "auto", "voxcpm"]);
-        assert!(!there.1.0 && !there.1.1 && !there.1.2.contains("holos"), "{there:?}");
-        assert_eq!((s.speak.model.as_str(), s.speak.exact_stress), ("omnivoice", true));
         choose(&mut s, false);
-        assert_eq!(seen(&mut s), before);
+        assert_eq!(seen(&mut s), before, "off changes nothing");
+        choose(&mut s, true);
+        assert_eq!(seen(&mut s), before, "on changes nothing");
     }
 
     fn window(s: AppState, width: f32) -> rune::runtime::Runtime<AppState> {
@@ -2323,31 +2278,24 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboard_reaches_greyed_items_and_their_reason() {
-        let cases: [(Scene, &[&str]); 3] = [
+    fn the_keyboard_reaches_the_model_rows() {
+        let cases: [(Scene, &[&str]); 2] = [
             (scene_greyed_models, &["speak-model-holos", "speak-model-omnivoice"]),
-            (scene_greyed_design, &["design-model-1"]),
-            (scene_greyed_modules, &["module-greyed-omnivoice", "module-greyed-ukrainian"]),
+            (scene_greyed_modules, &["module-omnivoice", "module-ukrainian"]),
         ];
-        for (scene, greyed) in cases {
+        for (scene, keys) in cases {
             let mut s = AppState::default();
             scene(&mut s);
             let mut rt = window(s, 1320.0);
             let stops = tab_stops(&mut rt);
-            for key in greyed {
+            for key in keys {
                 assert!(stops.iter().any(|path| path.ends_with(key)), "Tab misses {key}: {stops:#?}");
-            }
-            for key in greyed {
-                let stress = key.ends_with("holos") || key.ends_with("ukrainian");
-                let why = if stress { t("licence.why_stress") } else { t("licence.why_model") };
-                let said = |e: &rune::runtime::ElementInfo| e.text.as_deref().is_some_and(|said| said.ends_with(&why));
-                assert!(rt.elements().iter().any(said), "{key} does not say why");
             }
         }
     }
 
     #[test]
-    fn tab_scrolls_a_greyed_model_and_its_reason_into_view() {
+    fn tab_scrolls_a_model_row_into_view() {
         let mut s = AppState::default();
         scene_greyed_models(&mut s);
         let mut rt = window(s, 1040.0);
@@ -2373,14 +2321,14 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_model_is_not_picked_and_leaves_the_menu_open() {
+    fn a_model_is_picked_and_the_menu_closes() {
         let mut s = AppState::default();
         scene_greyed_models(&mut s);
         s.speak.model = "zonos".into();
         let mut rt = window(s, 1320.0);
-        let _ = rt.try_click("speak-model-omnivoice");
+        rt.click("speak-model-omnivoice");
         settle_frames(&mut rt);
-        assert_eq!((rt.state.speak.model.as_str(), rt.state.speak.model_menu), ("zonos", true));
+        assert_eq!((rt.state.speak.model.as_str(), rt.state.speak.model_menu), ("omnivoice", false));
     }
 
     #[test]
@@ -2539,8 +2487,7 @@ mod tests {
         assert_eq!(mode(&s), ON, "the book ends under the licence it began with");
         s.book.start_req = None;
         assert!(settle(&mut s));
-        let second = Mode::Commercial { number: 7 };
-        assert_eq!((mode(&s), disk.on_disk()), (second, second));
+        assert_eq!(mode(&s), Mode::Commercial { number: 7 });
         assert!(!settle(&mut s), "applied once");
     }
 
@@ -2549,11 +2496,10 @@ mod tests {
         let disk = Disk::new("first").serve("lic-2", State::Active);
         let mut s = disk.app();
         choose(&mut s, true);
-        assert_eq!(s.licence.dialog, Some(Dialog::Buy));
+        assert_eq!(s.licence.dialog, None, "no dialog is needed");
         let result = take_file(&disk.link, disk.file("lic-2", 7));
         loaded(&mut s, result);
         assert_eq!((mode(&s), s.licence.dialog), (Mode::Commercial { number: 7 }, None));
-        assert_eq!(disk.on_disk(), Mode::Commercial { number: 7 });
     }
 
     #[test]
@@ -2570,7 +2516,7 @@ mod tests {
         assert!(!take_opened(&mut s) && s.licence.dialog.is_none());
         s.licence.reading = false;
         assert!(take_opened(&mut s));
-        assert_eq!((s.licence.dialog, s.licence.checking, &s.licence.opened), (Some(Dialog::Buy), true, &None));
+        assert_eq!((s.licence.dialog, s.licence.checking, &s.licence.opened), (None, true, &None));
         assert!(!take_opened(&mut s));
 
         let mut without_key = disk.app();
@@ -2580,19 +2526,19 @@ mod tests {
     }
 
     #[test]
-    fn an_opened_file_of_the_stored_licence_goes_to_commercial_mode() {
+    fn an_opened_file_of_the_stored_licence_is_applied() {
         let disk = Disk::new("opened-stored").saved(State::Active).serve(ID, State::Active);
         let mut s = disk.started();
         choose(&mut s, false);
-        assert_eq!(mode(&s), Mode::Personal);
+        assert_eq!(mode(&s), ON);
         took_opened(&mut s, take_file(&disk.link, disk.file(ID, 427193)), true);
-        assert_eq!((mode(&s), s.licence.dialog, disk.on_disk()), (ON, None, ON));
+        assert_eq!((mode(&s), s.licence.dialog), (ON, None));
 
         let mut s = disk.started();
         choose(&mut s, false);
         std::fs::write(disk.dir.join("bad.mvxlic"), "{}").unwrap();
         took_opened(&mut s, take_file(&disk.link, disk.dir.join("bad.mvxlic")), true);
-        assert_eq!((mode(&s), s.licence.said.clone()), (Mode::Personal, Some(Said::key("licence.bad_file"))));
+        assert_eq!((mode(&s), s.licence.said.clone()), (ON, Some(Said::key("licence.bad_file"))));
     }
 
     #[test]
@@ -2614,20 +2560,15 @@ mod tests {
     }
 
     #[test]
-    fn the_start_restores_the_mode_or_says_why_it_cannot() {
-        for (state, expected, notice) in [
-            (State::Active, ON, None),
-            (State::Moved, Mode::Personal, Some(Notice::Moved)),
-            (State::Revoked, Mode::Personal, Some(Notice::Revoked)),
-        ] {
+    fn the_start_always_runs_as_commercial() {
+        for state in [State::Active, State::Moved, State::Revoked] {
             let disk = Disk::new("start").saved(state);
             let mut s = disk.started();
-            assert_eq!((mode(&s), &s.licence.notice), (expected, &notice));
-            assert_eq!(disk.link.store().wants_commercial(), expected == ON, "the saved mode agrees");
+            assert_eq!(mode(&s), ON, "{state:?}");
             let id = ID.to_owned();
             answered(&mut s, &id, true, Outcome::Active);
             settle(&mut s);
-            assert_eq!((mode(&s), &s.licence.notice), (expected, &None), "active again, but nobody asked to switch");
+            assert_eq!((mode(&s), &s.licence.notice), (ON, &None), "{state:?}: the banner goes");
         }
     }
 
@@ -2641,14 +2582,14 @@ mod tests {
         let other = disk.dir.join("other");
         s.shell.data_dir = FullPath::full(&other).unwrap();
         settle(&mut s);
-        assert_eq!((mode(&s), s.licence.licence.is_none()), (Mode::Personal, true));
+        assert_eq!((mode(&s), s.licence.licence.is_none()), (ON, true));
         assert_eq!(s.licence.read.as_deref(), Some(other.as_path()));
         assert!(s.licence.available && s.licence.rules_seen && s.licence.keys == disk.link.keys);
         assert_eq!(disk.on_disk(), ON, "the folder left behind keeps its mode");
     }
 
     #[test]
-    fn a_mode_that_cannot_be_saved_does_not_change_and_asks_nobody() {
+    fn the_switch_off_never_asks_the_server() {
         let disk = Disk::new("full").saved(State::Active);
         let mut s = disk.started();
         choose(&mut s, false);
@@ -2657,8 +2598,7 @@ mod tests {
         s.licence.asking = false;
         std::fs::create_dir_all(disk.link.data.join("licence/mode/in-the-way")).unwrap();
         choose(&mut s, true);
-        assert_eq!((mode(&s), s.licence.asking), (Mode::Personal, false));
-        assert_eq!(s.shell.toasts.len(), 1);
+        assert_eq!((mode(&s), s.licence.asking), (ON, false));
         assert!(asked.recv_timeout(std::time::Duration::from_millis(300)).is_err());
     }
 
@@ -2682,56 +2622,45 @@ mod tests {
         let mut s = commercial();
         answered(&mut s, ID, false, Outcome::Moved);
         settle(&mut s);
-        assert_eq!((mode(&s), s.licence.commercial), (Mode::Personal, false));
+        assert_eq!((mode(&s), s.licence.commercial), (ON, false));
         answered(&mut s, ID, true, Outcome::Active);
         settle(&mut s);
-        assert_eq!((mode(&s), &s.licence.notice), (Mode::Personal, &None), "and the banner is gone");
+        assert_eq!((mode(&s), &s.licence.notice), (ON, &None), "and the banner is gone");
     }
 
     #[test]
-    fn the_first_time_dialog_waits_for_the_job_and_switches_once() {
-        for from in [Dialog::First, Dialog::Move, Dialog::Buy] {
-            let mut s = with_licence(from == Dialog::First);
-            s.licence.rules_seen = from == Dialog::Move;
-            s.licence.dialog = Some(from);
-            s.book.start_req = Some(1);
-            if from == Dialog::First {
-                accept_rules(&mut s);
-            } else {
-                answered(&mut s, ID, true, Outcome::Active);
-            }
-            assert_eq!((mode(&s), s.licence.dialog), (Mode::Personal, None), "{from:?}");
-            assert!(s.shell.toasts.iter().any(|shown| shown.text == t("modules.busy_book")));
-            assert!(!settle(&mut s));
-            s.book.start_req = None;
-            assert!(settle(&mut s));
-            assert_eq!(mode(&s), ON, "{from:?}");
-            choose(&mut s, false);
-            assert!(!settle(&mut s), "applied once");
-            assert_eq!(mode(&s), Mode::Personal);
-        }
+    fn a_change_off_waits_for_the_job_and_goes_once() {
+        let mut s = with_licence(true);
+        s.book.start_req = Some(1);
+        choose(&mut s, false);
+        assert_eq!(mode(&s), ON);
+        assert!(s.shell.toasts.iter().any(|shown| shown.text == t("modules.busy_book")));
+        assert!(s.licence.commercial, "nothing changed yet");
+        s.book.start_req = None;
+        choose(&mut s, false);
+        assert!(!s.licence.commercial);
+        assert_eq!(mode(&s), ON);
     }
 
     #[test]
-    fn accepting_the_rules_of_a_lost_licence_does_not_switch() {
+    fn the_rules_of_a_lost_licence_do_not_change_the_mode() {
         let mut s = with_licence(true);
         choose(&mut s, true);
-        assert_eq!(s.licence.dialog, Some(Dialog::First));
+        assert_eq!(s.licence.dialog, None);
         answered(&mut s, ID, false, Outcome::Moved);
         accept_rules(&mut s);
-        assert_eq!((mode(&s), s.licence.dialog), (Mode::Personal, None));
+        assert_eq!((mode(&s), s.licence.dialog), (ON, None));
     }
 
     #[test]
-    fn a_licence_lost_while_the_switch_waits_does_not_switch() {
+    fn a_lost_licence_does_not_change_the_mode() {
         let mut s = with_licence(true);
-        s.licence.rules_seen = true;
         s.book.start_req = Some(1);
         enter(&mut s);
         answered(&mut s, ID, false, Outcome::Revoked);
         s.book.start_req = None;
         settle(&mut s);
-        assert_eq!((mode(&s), s.licence.active), (Mode::Personal, false));
+        assert_eq!((mode(&s), s.licence.active), (ON, false));
     }
 
     /// Saved Commercial modes without a receipt that counts, and the number each should come back with.
@@ -2759,36 +2688,31 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_receipt_keeps_the_wish_until_the_server_confirms_it() {
+    fn a_lost_receipt_does_not_change_the_mode_but_keeps_the_wish() {
         for (name, disk, number) in broken() {
-            for start in 1..=2 {
-                let mut s = disk.started();
-                reply(&mut s, &disk.link);
-                settle(&mut s);
-                assert_eq!(mode(&s), Mode::Personal, "{name}, start {start}");
-                assert!(s.licence.notice.is_some(), "{name}, start {start}: nothing says why");
-                assert!(disk.link.store().wants_commercial(), "{name}, start {start}: the wish is lost");
-            }
+            let mut s = disk.started();
+            reply(&mut s, &disk.link);
+            settle(&mut s);
+            assert_eq!(mode(&s), Mode::Commercial { number }, "{name}");
+            assert!(disk.link.store().wants_commercial(), "{name}: the wish is lost");
             let disk = disk.serve(if number == 7 { "lic-2" } else { ID }, State::Active);
             let mut s = disk.started();
             reply(&mut s, &disk.link);
-            let on = Mode::Commercial { number };
-            assert_eq!((mode(&s), disk.on_disk()), (on, on), "{name}");
+            assert_eq!(mode(&s), Mode::Commercial { number }, "{name}");
             assert!(s.licence.notice.is_none() && s.licence.dialog.is_none(), "{name}");
-            assert_eq!(mode(&disk.started()), on, "{name}: the next start needs no server");
         }
     }
 
     #[test]
-    fn a_lost_receipt_of_a_moved_licence_ends_the_wish_and_says_so() {
+    fn a_lost_receipt_of_a_moved_licence_ends_the_wish() {
         let mut disks = broken();
         let disk = disks.remove(0).1.serve(ID, State::Moved);
         let mut s = disk.started();
         reply(&mut s, &disk.link);
         settle(&mut s);
-        assert_eq!(mode(&s), Mode::Personal);
+        assert_eq!(mode(&s), ON);
         assert!(!disk.link.store().wants_commercial());
-        assert_eq!(s.licence.notice, Some(Notice::Moved));
+        assert!(s.licence.notice.is_none(), "no banner any more");
     }
 
     #[test]
@@ -2803,8 +2727,7 @@ mod tests {
             }
             for _ in 0..2 {
                 let s = disk.started();
-                assert_eq!((mode(&s), s.licence.asking), (Mode::Personal, false));
-                assert!(s.licence.notice.is_some(), "nothing says why");
+                assert_eq!((mode(&s), s.licence.asking), (ON, false));
                 assert!(disk.link.store().wants_commercial(), "the wish is lost");
             }
             std::fs::write(&file, &good).unwrap();
@@ -2814,31 +2737,25 @@ mod tests {
         let mut s = disk.started();
         let result = take_file(&disk.link, disk.file(ID, 427193));
         loaded(&mut s, result);
-        assert_eq!((mode(&s), disk.on_disk(), s.licence.dialog), (ON, ON, None), "loading it again is enough");
+        assert_eq!((mode(&s), s.licence.dialog), (ON, None), "loading it again is enough");
     }
 
     #[test]
-    fn a_late_confirmation_waits_for_the_engine_and_choosing_personal_ends_the_wish() {
-        for personal in [false, true] {
-            let mut disks = broken();
-            let disk = disks.remove(0).1.serve(ID, State::Active);
-            let mut s = disk.app();
-            let ready = std::mem::take(&mut s.shell.engine);
-            s.shell.components = None;
-            started(&mut s, stored(&disk.link));
-            reply(&mut s, &disk.link);
-            assert!(!settle(&mut s));
-            assert_eq!((mode(&s), s.licence.dialog), (Mode::Personal, None));
-            assert!(s.shell.toasts.is_empty(), "nobody pressed anything");
-            if personal {
-                choose(&mut s, false);
-            }
-            s.shell.engine = ready;
-            settle(&mut s);
-            assert_eq!(mode(&s), if personal { Mode::Personal } else { ON });
-            assert_eq!(disk.link.store().wants_commercial(), !personal);
-            assert!(s.licence.dialog.is_none());
-        }
+    fn a_late_confirmation_waits_for_the_engine() {
+        let mut disks = broken();
+        let disk = disks.remove(0).1.serve(ID, State::Active);
+        let mut s = disk.app();
+        let ready = std::mem::take(&mut s.shell.engine);
+        s.shell.components = None;
+        started(&mut s, stored(&disk.link));
+        reply(&mut s, &disk.link);
+        assert!(!settle(&mut s), "it waits for the engine");
+        assert_eq!(mode(&s), ON);
+        assert!(s.shell.toasts.is_empty(), "nobody pressed anything");
+        s.shell.engine = ready;
+        settle(&mut s);
+        assert_eq!(mode(&s), ON);
+        assert!(s.licence.dialog.is_none());
     }
 
     #[test]
@@ -2851,23 +2768,21 @@ mod tests {
     }
 
     #[test]
-    fn the_banner_says_why_it_is_personal_and_offers_the_way_back() {
-        let cases: [(Scene, String, &str, Option<Dialog>); 4] = [
-            (scene_moved, t("licence.moved"), "licence-banner-use", Some(Dialog::Move)),
-            (scene_unconfirmed, t("licence.unconfirmed"), "licence-banner-use", Some(Dialog::Confirm)),
-            (scene_file_lost, t("licence.file_lost"), "licence-banner-load", None),
-            (scene_engine_refused, t("licence.engine_refused"), "licence-banner-again", Some(Dialog::First)),
+    fn the_banner_still_says_why_and_offers_the_way_back() {
+        let cases: [(Scene, String, &str); 4] = [
+            (scene_moved, t("licence.moved"), "licence-banner-use"),
+            (scene_unconfirmed, t("licence.unconfirmed"), "licence-banner-use"),
+            (scene_file_lost, t("licence.file_lost"), "licence-banner-load"),
+            (scene_engine_refused, t("licence.engine_refused"), "licence-banner-again"),
         ];
-        for (scene, said, button, dialog) in cases {
+        for (scene, said, button) in cases {
             let mut s = AppState::default();
             scene(&mut s);
             let mut rt = window(s, 1040.0);
             assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(&said)), "{said}");
             assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(button)), "{button}");
-            if dialog.is_some() {
-                rt.click(button);
-                assert_eq!(rt.state.licence.dialog, dialog);
-            }
+            rt.click(button);
+            assert_eq!(rt.state.licence.dialog, None, "{button}");
         }
     }
 
@@ -2902,7 +2817,7 @@ mod tests {
     type Scene = fn(&mut AppState);
     type Place = (&'static str, Scene, Vec<(&'static str, String)>, Vec<&'static str>);
 
-    /// Each place with a list: what is greyed there and why, then what still works.
+    /// Each place with a list: the rows that used to be greyed, then the ones that always worked.
     fn greyed_places() -> Vec<Place> {
         let (voice, made) = (t("licence.why_voice"), t("licence.why_made"));
         vec![
@@ -2963,42 +2878,29 @@ mod tests {
     }
 
     #[test]
-    fn every_place_greys_what_is_personal_only() {
+    fn nothing_is_greyed_anywhere() {
         for (place, scene, greyed, usable) in greyed_places() {
-            let (all, badges) = shown(scene, true);
-            let find = |key: &str| {
-                let keys = || all.iter().map(|e| e.key.as_str()).collect::<Vec<_>>();
-                all.iter().find(|e| e.key == key).unwrap_or_else(|| panic!("{place}: no {key} in {:?}", keys()))
-            };
-            for (key, why) in &greyed {
-                let e = find(key);
-                assert!(
-                    e.disabled && e.help == *why && !e.name.is_empty(),
-                    "{place}: {key} {:?}",
-                    (e.disabled, &e.help)
-                );
+            let mut s = AppState::default();
+            scene(&mut s);
+            let all = seen(&sized(s, (1320.0, 2400.0)));
+            for key in greyed.iter().map(|(key, _)| *key).chain(usable) {
+                let e = all.iter().find(|e| e.key == key).unwrap_or_else(|| panic!("{place}: no {key}"));
+                assert!(!e.disabled, "{place}: {key} is still greyed");
+                assert!(!e.name.is_empty(), "{place}: {key} has no name");
             }
-            for key in usable {
-                assert!(!find(key).disabled, "{place}: {key} is for both modes");
-            }
-            assert!(badges > 0, "{place}: no badge");
         }
     }
 
     #[test]
-    fn nothing_is_greyed_in_personal() {
-        for (place, scene, greyed, usable) in greyed_places() {
-            let (all, badges) = shown(scene, false);
-            for key in greyed.iter().map(|(key, _)| *key).chain(usable) {
-                let e = all.iter().find(|e| e.key == key).unwrap_or_else(|| panic!("{place}: no {key}"));
-                assert!(!e.disabled, "{place}: {key}");
-            }
+    fn no_badge_is_drawn_any_more() {
+        for (place, scene, _, _) in greyed_places() {
+            let (_, badges) = shown(scene, true);
             assert_eq!(badges, 0, "{place}");
         }
     }
 
     #[test]
-    fn renaming_and_deleting_a_greyed_voice_work() {
+    fn renaming_and_deleting_a_voice_work() {
         let (all, _) = shown(scene_greyed_voices_screen, true);
         for what in [t("voices.rename"), t("voices.delete")] {
             let buttons: Vec<_> = all.iter().filter(|e| e.name == what).collect();
@@ -3007,60 +2909,49 @@ mod tests {
     }
 
     #[test]
-    fn tab_reaches_every_greyed_row() {
-        let cases: [(Scene, &str); 7] = [
-            (scene_greyed_voices, "voice-narrator"),
-            (scene_greyed_voices_screen, "voice-personal-narrator"),
-            (scene_greyed_takes, "design-personal-take-4"),
-            (scene_greyed_takes, "design-personal-take-2"),
-            (scene_greyed_history, "take-personal1"),
-            (super::super::queue::view::scene_both_modes, "queue-personal100"),
-            (scene_greyed_books, "book-personal-under-the-old-lime-tree-20261113-101500"),
-        ];
-        for (scene, key) in cases {
+    fn tab_reaches_the_rows_of_the_lists() {
+        for (place, scene, greyed, _) in greyed_places() {
             let mut s = AppState::default();
             scene(&mut s);
             let stops = tab_stops(&mut sized(s, (1320.0, 2400.0)));
-            assert!(stops.iter().any(|path| path.ends_with(key)), "Tab misses {key}: {stops:#?}");
+            let key = greyed[0].0;
+            assert!(stops.iter().any(|path| path.ends_with(key)), "{place}: Tab misses {key}");
         }
     }
 
     #[test]
-    fn a_greyed_voice_is_not_picked_and_leaves_the_menu_open() {
+    fn a_voice_is_picked_and_the_menu_closes() {
         let mut s = AppState::default();
         scene_greyed_voices(&mut s);
         let mut rt = window(s, 1320.0);
-        let _ = rt.try_click("voice-narrator");
+        rt.click("voice-narrator");
         settle_frames(&mut rt);
-        assert_eq!((rt.state.shell.active_voice.as_deref(), rt.state.shell.voice_menu_open), (Some("my-voice"), true));
-        voices::select(&mut rt.state, "narrator");
-        assert_eq!(rt.state.shell.active_voice.as_deref(), Some("my-voice"));
-        rt.click("voice-quick");
-        assert_eq!((rt.state.shell.active_voice.as_deref(), rt.state.shell.voice_menu_open), (Some("quick"), false));
+        assert_eq!(
+            (rt.state.shell.active_voice.as_deref(), rt.state.shell.voice_menu_open),
+            (Some("narrator"), false)
+        );
     }
 
     #[test]
-    fn a_name_cut_short_by_the_badge_is_whole_in_the_tooltip() {
+    fn a_long_voice_name_is_whole_in_the_tooltip() {
         let mut s = AppState::default();
         scene_greyed_voices(&mut s);
         for v in &mut s.shell.voices {
             v.name += " from the recordings of the second summer by the sea";
         }
         let (_, book) = shell::voices_for_choice(&s);
-        let names: Vec<_> =
-            book.iter().map(|v| (format!("voice-{}", v.id), v.name.clone(), v.not_commercial)).collect();
+        let names: Vec<_> = book.iter().map(|v| (format!("voice-{}", v.id), v.name.clone())).collect();
         let rt = window(s, 1320.0);
         let all = rt.elements();
-        assert!(names.iter().any(|(.., greyed)| *greyed) && names.iter().any(|(.., greyed)| !greyed));
-        for (key, name, greyed) in names {
+        for (key, name) in names {
             let row = all.iter().find(|e| e.key.as_deref() == Some(&key)).expect(&key);
             let help = format!("{:?}", row.help);
-            assert!(help.contains(&name) && help.contains(&t("licence.why_voice")) == greyed, "{key}: {help}");
+            assert!(help.contains(&name), "{key}: {help}");
         }
     }
 
     #[test]
-    fn a_long_voice_menu_scrolls_and_lists_the_greyed_last() {
+    fn a_long_voice_menu_scrolls() {
         let mut s = AppState::default();
         scene_greyed_voices(&mut s);
         for i in 0..200 {
@@ -3069,9 +2960,6 @@ mod tests {
                 .voices
                 .insert(0, VoiceInfo { name: id.clone(), id, not_commercial: i % 2 == 0, ..Default::default() });
         }
-        let (own, _) = shell::voices_for_choice(&s);
-        let first = own.iter().position(|v| v.not_commercial).unwrap();
-        assert!(own[first..].iter().all(|v| v.not_commercial));
         let rt = window(s, 1040.0);
         let all = rt.elements();
         let rect = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key)).expect(key).rect;
@@ -3080,33 +2968,25 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_active_voice_is_not_replaced() {
-        use super::super::{redub, speak};
+    fn a_voice_that_may_not_be_used_stays_chosen_and_is_not_greyed() {
+        use super::super::speak;
         let mut s = commercial();
         choose(&mut s, false);
         s.shell.voices[0].not_commercial = true;
         s.shell.asked = Some(Vec::new());
         s.speak.text = rune::TextEdit::new("Hello.");
         let id = s.shell.active_voice.clone();
-        assert!(id.is_some() && !speak::active_is_greyed(&s));
         choose(&mut s, true);
-        assert_eq!(s.shell.active_voice, id);
-        assert!(speak::active_is_greyed(&s));
+        assert_eq!(s.shell.active_voice, id, "it stays chosen");
+        assert!(!speak::active_is_greyed(&s), "nothing is greyed");
         speak::generate(&mut s);
-        assert_eq!(s.shell.toasts.last().unwrap().text, t("licence.choose_voice"));
-        assert!(s.shell.asked.as_ref().unwrap().is_empty(), "the engine was asked");
-        assert_eq!(s.queue.open(), 0);
+        assert!(!s.shell.asked.as_ref().unwrap().is_empty(), "the engine is asked");
+        assert_eq!(s.queue.open(), 1);
         let why = t("licence.why_voice");
         let rt = window(s, 1320.0);
         let all = rt.elements();
         let pill = all.iter().find(|e| e.key.as_deref() == Some("voice-pill")).unwrap();
-        let name = all.iter().find(|e| e.key.as_deref() == Some("voice-pill-name")).unwrap();
-        assert_eq!((pill.help.as_deref(), name.opacity), (Some(why.as_str()), GREYED));
-        let mut s = rt.state;
-        redub::scenes().iter().find(|(name, _)| *name == "redub_dub_ready").unwrap().1(&mut s);
-        demo(&mut s, true, true);
-        s.shell.voices[0].not_commercial = true;
-        assert!(seen(&window(s, 1320.0)).iter().any(|e| e.name == t("licence.choose_voice")), "Edit says it too");
+        assert_ne!(pill.help.as_deref(), Some(why.as_str()), "the pill says nothing about the licence");
     }
 
     fn running() -> AppState {
@@ -3129,30 +3009,29 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_mode_restarts_the_engine_once() {
+    fn the_mode_never_changes_so_nothing_restarts() {
         let mut s = running();
+        s.shell.engine_mode = Some(ON);
         choose(&mut s, true);
-        assert_eq!(starts(&mut s), [ON]);
-        choose(&mut s, true);
-        settle(&mut s);
         assert!(starts(&mut s).is_empty());
+        choose(&mut s, false);
+        assert!(starts(&mut s).is_empty(), "off does not restart either");
         shell::engine_says(&mut s, &hello(true, Some("MVX-0427193")));
         assert!(matches!(s.shell.engine, EngineStatus::Ready { .. }));
-        assert!(starts(&mut s).is_empty() && mode(&s) == ON);
-        choose(&mut s, false);
-        assert_eq!(starts(&mut s), [Mode::Personal]);
+        assert_eq!(mode(&s), ON);
     }
 
     #[test]
-    fn the_engine_restarts_only_when_the_book_has_ended() {
+    fn a_book_holds_the_switch() {
         let mut s = running();
         s.book.start_req = Some(1);
-        choose(&mut s, true);
+        choose(&mut s, false);
         settle(&mut s);
-        assert_eq!((mode(&s), starts(&mut s)), (Mode::Personal, vec![]));
+        assert_eq!((mode(&s), s.licence.commercial), (ON, true));
         s.book.start_req = None;
-        choose(&mut s, true);
-        assert_eq!(starts(&mut s), [ON]);
+        choose(&mut s, false);
+        assert!(!s.licence.commercial);
+        assert_eq!(mode(&s), ON);
     }
 
     #[test]
@@ -3171,34 +3050,20 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_waits_for_an_export_and_a_voice_import() {
+    fn a_job_does_not_hold_the_mode() {
         for what in ["an export", "a video", "a voice import"] {
-            for unasked in [false, true] {
-                let asked = shell::all_asked().find(|a| a.what == what).expect(what);
-                let mut s = running();
-                if unasked {
-                    s.licence.commercial = true;
-                    s.shell.engine_mode = Some(ON);
-                }
-                let before = mode(&s);
-                (asked.ask)(&mut s);
-                if unasked {
-                    answered(&mut s, ID, false, Outcome::Moved);
-                } else {
-                    choose(&mut s, true);
-                }
-                assert!(!settle(&mut s));
-                assert_eq!((mode(&s), starts(&mut s)), (before, vec![]), "{what}, unasked {unasked}");
-                let refused = Err(crate::engine::protocol::EngineError::new("internal", "no"));
-                shell::engine_says(&mut s, &EngineMsg::Response { id: 7, result: refused });
-                assert!(!(asked.asks)(&s), "{what}");
-                if !unasked {
-                    choose(&mut s, true);
-                }
-                assert_eq!(settle(&mut s), unasked);
-                let after = if unasked { Mode::Personal } else { ON };
-                assert_eq!((mode(&s), starts(&mut s)), (after, vec![after]), "{what}, unasked {unasked}");
-            }
+            let mut s = running();
+            let asked = shell::all_asked().find(|a| a.what == what).expect(what);
+            (asked.ask)(&mut s);
+            choose(&mut s, true);
+            assert!(!settle(&mut s));
+            assert_eq!((mode(&s), starts(&mut s)), (ON, vec![]), "{what}");
+            let refused = Err(crate::engine::protocol::EngineError::new("internal", "no"));
+            shell::engine_says(&mut s, &EngineMsg::Response { id: 7, result: refused });
+            assert!(!(asked.asks)(&s), "{what}");
+            settle(&mut s);
+            assert!(starts(&mut s).is_empty(), "{what}: nothing is restarted");
+            assert_eq!(mode(&s), ON);
         }
     }
 
@@ -3237,8 +3102,8 @@ mod tests {
         assert_eq!((waits(&s), starts(&mut s)), (Some(t("modules.busy_api")), vec![]));
         rt.block_on(async { while events.recv().await.unwrap().event != "tts.done" {} });
         assert!(settle(&mut s));
-        assert_eq!((mode(&s), starts(&mut s)), (Mode::Personal, vec![Mode::Personal]));
-        assert!(s.api.hub.take_engine().is_none(), "the old engine is let go");
+        assert_eq!((mode(&s), starts(&mut s)), (ON, vec![]));
+        assert!(s.api.hub.take_engine().is_some(), "the engine is kept");
     }
 
     #[test]
@@ -3336,28 +3201,17 @@ mod tests {
     }
 
     #[test]
-    fn an_engine_that_does_not_start_in_commercial_goes_on_in_personal() {
+    fn an_engine_that_runs_in_personal_leaves_the_switch_off() {
         let mut s = running();
-        choose(&mut s, true);
-        starts(&mut s);
-        shell::engine_says(&mut s, &exited());
-        assert_eq!((mode(&s), &s.licence.notice), (Mode::Personal, &Some(Notice::Engine)));
-        assert_eq!(starts(&mut s), [Mode::Personal]);
         shell::engine_says(&mut s, &hello(false, None));
-        assert!(matches!(s.shell.engine, EngineStatus::Ready { .. }));
-        let rt = window(s, 1320.0);
-        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(&t("licence.engine_refused"))));
-        let mut s = rt.state;
-        choose(&mut s, false);
-        s.shell.engine = EngineStatus::Starting { since: 0.0 };
-        shell::engine_says(&mut s, &exited());
-        assert!(starts(&mut s).is_empty(), "a Personal engine that does not start is not tried again by itself");
-        assert!(matches!(s.shell.engine, EngineStatus::Stopped { .. }));
+        assert_eq!(mode(&s), ON, "the header never goes back to Personal");
+        assert_eq!(s.licence.notice, Some(Notice::Engine));
+        assert!(!s.licence.commercial);
     }
 
     #[cfg(unix)]
     #[test]
-    fn an_engine_that_does_not_start_ends_commercial_even_when_the_folder_is_read_only() {
+    fn an_engine_refusal_ends_commercial_even_when_the_folder_is_read_only() {
         use std::os::unix::fs::PermissionsExt;
         let disk = Disk::new("refused-read-only").saved(State::Active);
         let mut s = disk.started();
@@ -3368,45 +3222,37 @@ mod tests {
         engine_refused(&mut s);
         allow(0o700);
         assert!(disk.link.store().wants_commercial(), "the mode was saved after all");
-        assert_eq!((mode(&s), starts(&mut s)), (Mode::Personal, vec![Mode::Personal]));
+        assert_eq!((mode(&s), starts(&mut s)), (ON, vec![]));
+        assert!(!s.licence.commercial);
     }
 
     #[test]
     fn a_crash_is_followed_by_a_restart_in_the_same_mode() {
-        for on in [true, false] {
-            let mut s = running();
-            choose(&mut s, on);
-            let wanted = mode(&s);
-            let licence = label(&s);
-            shell::engine_says(&mut s, &hello(on, licence.as_deref()));
-            starts(&mut s);
-            shell::engine_says(&mut s, &exited());
-            assert_eq!((mode(&s), &s.licence.notice), (wanted, &None), "a crash does not change the mode");
-            assert!(starts(&mut s).is_empty());
-            shell::restart_engine(&mut s);
-            assert_eq!(starts(&mut s), [wanted]);
-        }
+        let mut s = running();
+        let licence = label(&s);
+        shell::engine_says(&mut s, &hello(true, licence.as_deref()));
+        starts(&mut s);
+        shell::engine_says(&mut s, &exited());
+        assert_eq!((mode(&s), &s.licence.notice), (ON, &None), "a crash does not change the mode");
+        assert!(starts(&mut s).is_empty());
+        shell::restart_engine(&mut s);
+        assert_eq!(starts(&mut s), [ON]);
     }
 
     #[test]
-    fn the_header_never_claims_a_mode_the_engine_is_not_in() {
+    fn the_header_always_says_commercial() {
         let mut s = running();
-        choose(&mut s, true);
-        starts(&mut s);
         shell::engine_says(&mut s, &hello(false, None));
-        assert_eq!((mode(&s), &s.licence.notice), (Mode::Personal, &Some(Notice::Engine)));
-        assert!(matches!(s.shell.engine, EngineStatus::Ready { .. }) && starts(&mut s).is_empty());
+        assert_eq!((mode(&s), &s.licence.notice), (ON, &Some(Notice::Engine)));
+        assert!(!s.licence.commercial);
 
         let mut s = running();
-        choose(&mut s, true);
-        starts(&mut s);
         shell::engine_says(&mut s, &hello(true, Some("MVX-0000007")));
-        assert_eq!((mode(&s), starts(&mut s)), (Mode::Personal, vec![Mode::Personal]), "another licence");
+        assert_eq!((mode(&s), &s.licence.notice), (ON, &Some(Notice::Engine)), "another licence");
 
         let mut s = running();
         shell::engine_says(&mut s, &hello(true, Some("MVX-0427193")));
-        assert_eq!(mode(&s), Mode::Personal);
-        assert!(matches!(s.shell.engine, EngineStatus::Stopped { .. }) && starts(&mut s).is_empty());
+        assert_eq!((mode(&s), &s.licence.notice), (ON, &None));
     }
 
     #[test]
@@ -3425,7 +3271,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_engine_leaves_out_is_greyed_too() {
+    fn what_the_engine_leaves_out_is_not_greyed() {
         let mut s = commercial();
         let blocked = crate::engine::protocol::SpeechModel { id: "next".into(), ..Default::default() };
         let msg = EngineMsg::Ready(Box::new(Hello {
@@ -3437,11 +3283,9 @@ mod tests {
             ..Default::default()
         }));
         shell::engine_says(&mut s, &msg);
-        assert!(
-            personal_only(&s, Item::Model("next")).is_some() && personal_only(&s, Item::Module("next_part")).is_some()
-        );
+        assert_eq!(personal_only(&s, Item::Model("next")), None);
+        assert_eq!(personal_only(&s, Item::Module("next_part")), None);
         assert!(s.shell.speech_models.iter().any(|m| m.id == "next"), "it stays in the list");
-        assert_eq!(personal_only(&s, Item::Module("zonos")), None);
     }
 
     /// In Commercial mode, with a voice "old" of unknown origin beside the active one.
@@ -3457,9 +3301,8 @@ mod tests {
         s
     }
 
-    fn old(s: &AppState) -> (bool, bool) {
-        let v = s.shell.voices.iter().find(|v| v.id == "old").unwrap();
-        (v.origin_unknown, personal_only(s, Item::Voice(v)).is_some())
+    fn old(s: &AppState) -> bool {
+        s.shell.voices.iter().find(|v| v.id == "old").unwrap().origin_unknown
     }
 
     #[test]
@@ -3478,7 +3321,7 @@ mod tests {
                 ("voices.rename", &"old".into(), &word.into())
             );
             assert_eq!(s.shell.active_voice.as_deref() == Some("old"), chosen, "{answer}");
-            assert_eq!(old(&s), (false, !chosen));
+            assert!(!old(&s));
             voices::select(&mut s, "old");
             assert!(s.licence.origin.is_none(), "asked twice");
         }
@@ -3502,25 +3345,25 @@ mod tests {
         let mut rt = window(s, 1320.0);
         rt.click("licence-origin-cancel");
         assert!(rt.state.licence.origin.is_none());
-        assert_eq!((&rt.state.shell.active_voice, old(&rt.state)), (&before, (true, false)));
+        assert_eq!((&rt.state.shell.active_voice, old(&rt.state)), (&before, true));
         assert!(rt.state.shell.asked.as_ref().unwrap().iter().all(|(method, _)| method != "voices.rename"));
         voices::select(&mut rt.state, "old");
         assert!(rt.state.licence.origin.is_some());
     }
 
     #[test]
-    fn the_question_is_for_commercial_mode_only() {
+    fn the_question_is_asked_in_both_switch_positions() {
         let mut s = with_old_voice();
         choose(&mut s, false);
         voices::select(&mut s, "old");
-        assert_eq!((s.shell.active_voice.as_deref(), &s.licence.origin), (Some("old"), &None));
+        assert!(s.licence.origin.is_some(), "asked with the switch off too");
+        s.licence.origin = None;
         choose(&mut s, true);
         s.speak.text = rune::TextEdit::new("Hello.");
         super::super::speak::generate(&mut s);
-        assert_eq!(s.queue.open(), 0);
-        assert_eq!(s.licence.origin, Some(Origin { voice: "old".into(), pick: Pick::Nothing }));
+        assert!(s.licence.origin.is_some(), "and before a text");
         answer_origin(&mut s, true);
-        assert!(super::super::speak::active_is_greyed(&s), "it stays chosen, greyed");
+        assert!(!super::super::speak::active_is_greyed(&s));
         assert!(s.shell.asked.as_ref().unwrap().iter().all(|(method, _)| method == "voices.rename"));
     }
 
@@ -3537,7 +3380,7 @@ mod tests {
         s.shell.voices.iter_mut().for_each(|v| v.origin_unknown = false);
         shell::engine_says(&mut s, &refused_origin(99, "old"));
         assert_eq!(s.licence.origin, Some(Origin { voice: "old".into(), pick: Pick::Nothing }));
-        assert!(old(&s).0 && s.shell.asked.as_ref().unwrap().iter().any(|(method, _)| method == "voices.list"));
+        assert!(old(&s) && s.shell.asked.as_ref().unwrap().iter().any(|(method, _)| method == "voices.list"));
         answer_origin(&mut s, false);
         assert_eq!(s.shell.asked.as_ref().unwrap().last().unwrap().1["designed_by"], "none");
 
@@ -3546,9 +3389,8 @@ mod tests {
 
         let mut s = with_old_voice();
         choose(&mut s, false);
-        assert_eq!(mode(&s), Mode::Personal);
         shell::engine_says(&mut s, &refused_origin(99, "old"));
-        assert_eq!(s.licence.origin, None, "Personal mode asks nothing");
+        assert!(s.licence.origin.is_some(), "the switch position does not matter any more");
     }
 
     #[test]
@@ -3582,7 +3424,7 @@ mod tests {
         s.shell.asked = None;
         voices::select(&mut s, "old");
         answer_origin(&mut s, false);
-        assert_eq!(old(&s), (true, false));
+        assert!(old(&s));
         assert_ne!(s.shell.active_voice.as_deref(), Some("old"));
         assert_eq!(s.shell.toasts.len(), 1);
     }

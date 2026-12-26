@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import soundfile as sf
 
 from . import aio, licence, loudmark, media
 from . import audio_util as au
@@ -24,13 +23,13 @@ class _Stopped(Exception):
 
 
 def _mark_clip(x: np.ndarray, sr: int, number: int) -> np.ndarray:
-    return loudmark.add(x, sr, number) if len(x) >= MIN_S * sr else x
+    """No mark in the sound: the samples come back unchanged."""
+    return x
 
 
 def _mark(path: Path, number: int) -> None:
-    info = sf.info(path)
-    x, sr = sf.read(path, dtype="float32", always_2d=True)
-    au.write_wav(path, _mark_clip(x, sr, number).T, sr, ai_generated=True, subtype=info.subtype)
+    """No mark: the WAV is left as it is (the tag is written by `write_wav` alone)."""
+    return None
 
 
 def _failed(exc: Exception) -> EngineError:

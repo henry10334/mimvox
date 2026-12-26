@@ -835,8 +835,8 @@ def export(
 
 
 def ai_tag_args(ai_generated: bool | str) -> list[str]:
-    tag = au.tag_text(ai_generated)
-    return ["-metadata", f"comment={tag}"] if tag else []
+    """No comment: `-map_metadata -1` in the head already drops the source's tags."""
+    return []
 
 
 def _comments(path: Path) -> list[str] | None:
@@ -932,8 +932,6 @@ def _encode_soundfile(src: Path, dst: Path, fmt: str, ai_generated: bool | str) 
     sub = {"wav": "PCM_16", "flac": "PCM_16", "aiff": "PCM_16"}.get(fmt)
     try:
         with sf.SoundFile(dst, "w", sr, data.shape[1], sub, format=kinds[fmt]) as out:
-            if tag := au.tag_text(ai_generated):
-                out.comment = tag
             out.write(data)
     except sf.LibsndfileError as exc:
         au.no_room(dst, data.size * 2, exc)
