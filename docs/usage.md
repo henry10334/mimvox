@@ -34,7 +34,7 @@ see [architecture.md](architecture.md) and [performance.md](performance.md); for
   through MPS (validated on a MacBook Pro with M5 Pro). Without a supported GPU the app still runs on the CPU, but training a voice takes many
   hours and speech is generated several times slower than real time. Intel Macs are not supported.
 - Free disk space on the drive you install to: about **13 GB** for the speech engine and one voice model, about
-  **70 GB** for everything (22 and 88 GB with an AMD card on Linux), plus 4 GB to spare. The setup screen shows the size of each part.
+  **70 GB** for everything (22 and 91 GB with an AMD card on Linux), plus 4 GB to spare. The setup screen shows the size of each part.
 - A microphone, and an internet connection for the one-time setup. After setup the app works offline; only the
   first use of Normox downloads its models (27 MB), and a new version of the app may fetch newer ones when it starts.
 
@@ -87,7 +87,7 @@ installed by the app itself on the first start, in its window; there is no scrip
    | **Speech engine** (always) | 9.7 GB | the engine and Whisper, which the voice models and Edit use |
    | OmniVoice | 3.3 GB | Voice cloning in 70 languages |
    | VoxCPM2 | 6.1 GB | Voice cloning in 30 languages, closest to your voice in other languages |
-   | Chatterbox | 3.8 GB | Voice cloning in 23 languages, very close to your voice in English |
+   | Chatterbox | 3.9 GB | Voice cloning in 23 languages, very close to your voice in English |
    | ZONOS3-Mini | 2.7 GB | Voice cloning in 43 languages, faster than OmniVoice on an RTX 4070; can whisper, shout and sound sad, happy or angry |
    | dots.tts | 5.6 GB | Voice cloning in 53 languages, about 2 times slower than OmniVoice |
    | Qwen3-TTS | 8.9 GB | Voice cloning in 10 languages and new voices from a description, about 3 times slower than OmniVoice |
@@ -98,7 +98,7 @@ installed by the app itself on the first start, in its window; there is no scrip
    | Music removal | 0.9 GB | Edit keeps a video's background music; clean references from videos (Mel-Band RoFormer) |
    | Better noise removal | 0.3 GB | cleaner **No noise** takes (Inworld Voice Isolator); not ticked at first; needs a graphics card |
    | Omnilingual ASR | 3.9 GB | right transcripts in 19 languages Whisper writes down badly (Georgian, Burmese, Khmer, Lao, Hebrew, Indian languages and others): better voices made from such a sample and Edit's transcripts in them; not ticked at first |
-   | Speech, music and effects | 1.4 GB | Edit's Studio: a recording as tracks to edit, one for each speaker, the music and the other sounds (Bandit v2, Nemotron 3 Diarization, MossFormer2); not ticked at first |
+   | Speech, music and effects | 1.5 GB | Edit's Studio: a recording as tracks to edit, one for each speaker, the music and the other sounds (Bandit v2, Nemotron 3 Diarization, MossFormer2); not ticked at first |
    | Ukrainian speech | 1.5 GB | Ukrainian with exact word stress in Speak, Book and Edit (HolosTTS) |
    | Character voices | 7.3 GB | men and women of a book in their own voices (Gemma 4 12B finds who speaks) |
 
@@ -613,6 +613,8 @@ from the Mac App Store does not have other computers or a second card.
 4. Start a book, a dub or a text as always. The list says which computer is working and how much speech it made.
    Mimvox there says what it is doing, how much speech it has made for this computer and how fast.
 
+![A book read by three computers](screenshots/helpers.png)
+
 If Windows or macOS asks on either computer whether Mimvox may use the network, allow it. Mimvox on the other computer
 looks at its firewall itself and says when it may be in the way. On Windows, **Allow** opens it for Mimvox in private
 networks, after the question of Windows. In a network set to public, set it to private first, if it is your own. On a
@@ -637,8 +639,9 @@ keeps that computer awake. **Use as a normal Mimvox** ends the helping.
 - **A computer elsewhere.** The line or the code works from another network too, in most cases without changing a router
   or a firewall. A server of ours tells the two computers each other's address, and they connect to each other directly.
   A computer that waits to help, and one that looks for it, ask this server. It sees their internet addresses and a number
-  made from the code, not the code itself, keeps them in memory for less than a minute and writes them nowhere. No text,
-  clip or speech goes through it. In the same network the line works without the internet too.
+  made from the code, not the code itself. It keeps them only in memory and writes them nowhere. 50 seconds after the last
+  message it no longer uses them, and it deletes them when later messages come in. No text, clip or speech goes
+  through it. In the same network the line works without the internet too.
 - **When two networks let no connection through**, the list says **No way between the two networks**. It happens with some
   company and mobile networks, above all when both computers are in one. Then connect both computers with a VPN. Or forward TCP port 7862 to the other computer in
   its router, write the router's public address into the line in place of the local one, and add that line.
@@ -1052,7 +1055,7 @@ typed is still there after a restart.
 
 The defaults are the validated settings; you do not need to change them.
 
-![The Model menu in the Style panel, with OmniVoice, VoxCPM2 and Chatterbox installed](screenshots/usage-speak-models.png)
+![The Model menu in the Style panel, with all six voice-cloning models installed](screenshots/usage-speak-models.png)
 
 ### Speech marks: laugh, whisper, slow
 
@@ -1083,6 +1086,8 @@ needs (*5 km* becomes *five kilometers*). It does this in two ways:
 
 - **Replace** writes the words into the text. The changed places are green.
 - **Highlight** leaves the text as it is and underlines the places in blue. The speech says the words.
+
+![The Normox panel and a text with its places marked](screenshots/normox.png)
 
 Choose what to change:
 
@@ -1198,6 +1203,8 @@ order you added them, unless you move one up with **Make next**, so you can add 
 work, even overnight. An item keeps the voice, language, model, speed, format and other settings it was added with: what
 you change in Speak later applies only to what you add after that. Only a text's model can be changed later, in the
 Queue tab.
+
+![The Queue tab: a training, books, texts and takes](screenshots/queue.png)
 
 The line under the title of the **Queue** tab says how many items wait and about how long they take, with what is left of
 the one being made: *3 waiting · about 6 min left*. The time shows once Mimvox knows how fast each of their models is on
@@ -1941,8 +1948,10 @@ subtitled videos yet* before the first one); each row says *Subtitled* and has *
 
 ### Studio
 
+![Studio: a recording as tracks, with another voice on Speaker 2](screenshots/studio.png)
+
 1. Choose an audio or video file and select **Studio**. No voice is needed, and the Style panel is hidden.
-   Without the **Speech, music and effects** module the mode shows **Install** (about 1.4 GB). In Commercial mode
+   Without the **Speech, music and effects** module the mode shows **Install** (about 1.5 GB). In Commercial mode
    it takes no speech that Mimvox made in Personal mode.
 2. Press **Split**. The original file stays as it is. On an RTX 4070 a minute of sound takes about 15 s; on the
    processor it is slow (10 s of sound took almost 4 minutes on a 16-core processor). The progress and **Cancel** are
@@ -2173,8 +2182,8 @@ need at least one of these, from **Settings** > **Modules**:
 | Model | Size (about) | Languages |
 | --- | --- | --- |
 | ZONOS3-Mini | 2.7 GB | 43 |
-| dots.tts | 5.9 GB | 53 |
-| VoxCPM2 | 6.6 GB | 30; also makes voices in Design, in all 70 languages when dots.tts is installed too |
+| dots.tts | 5.6 GB | 53 |
+| VoxCPM2 | 6.1 GB | 30; also makes voices in Design, in all 70 languages when dots.tts is installed too |
 | Chatterbox | 4 GB | 23 |
 | Qwen3-TTS | 8.9 GB | 10; also makes voices in Design, in all 70 languages when dots.tts is installed too |
 

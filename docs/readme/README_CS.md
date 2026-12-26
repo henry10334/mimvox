@@ -24,10 +24,10 @@
 Mimvox je aplikace pro počítač. Přetáhnete do ní nahrávky, které už máte, nebo přečtete do mikrofonu krátký připravený
 text; aplikace z toho může natrénovat hlasový model a od té chvíle píšete jakýkoli text v kterémkoli ze 70 jazyků a
 slyšíte ho vlastním hlasem. Všechno běží na vašem počítači, a s komerční licencí i na vašich dalších počítačích, pokud
-je přidáte: vaše nahrávky, hlasové modely ani vygenerovaná řeč se nikdy nikam neodesílají.
+je přidáte: vaše nahrávky, hlasové modely ani vygenerovaná řeč se nikdy nikam jinam neodesílají.
 
 <p align="center">
-  <img src="../../docs/media/demo.gif" alt="Mimvox: instalace, hlas z vašich nahrávek nebo ze čtení, trénink, řeč, audiokniha a dabing vaším vlastním hlasem" width="880">
+  <img src="../../docs/media/demo.gif" alt="Mimvox: instalace, hlas z vašich nahrávek nebo ze čtení, trénink, řeč, audiokniha a dabing vaším vlastním hlasem, Studio a fronta" width="880">
 </p>
 
 <table>
@@ -142,10 +142,10 @@ Uvítám také nabídku práce: Rust, Python a strojové učení pro řeč. Poku
 | **Import modelu RVC** | Už máte model RVC nebo Applio (`.pth`, volitelně `.index`) svého hlasu, nebo někoho, kdo souhlasil? **Importovat hlasový model…** z něj a z krátké čisté nahrávky udělá natrénovaný hlas bez tréninku. |
 | **Dva posuvníky** | **Výraznost** a **Podobnost hlasu**. Ověřené výchozí hodnoty jsou už nastavené; na nic jiného nemusíte sahat. |
 | **Místní API a MCP** | Zapněte **Nastavení** > **API** a Mimvox mohou přes HTTP používat i jiné programy: endpointy pro řeč a přepis kompatibilní s OpenAI, všechny metody jádra, živý průběh a interaktivní dokumentace na `/docs`. Díky `mimvox-mcp` může Claude a další asistenti AI mluvit vaším hlasem a číst knihy. `mimvox-server` to vše spustí bez okna. Viz [Místní API a MCP](#místní-api-a-mcp). |
-| **Soukromí od základu** | Žádný účet, žádný cloud, žádná telemetrie. Instalace jednou stáhne modely; potom aplikace funguje offline. První použití Normoxu stáhne jeho modely (27 MB) z Hugging Face a nová verze aplikace může při spuštění stáhnout novější. Kromě toho posílá sama od sebe jediný požadavek: po spuštění zjistí, zda je nová verze (lze vypnout). Jedna výjimka: s komerční licencí se aplikace ptá licenčního serveru, když zapnete komerční režim, když licenci načtete nebo přenesete a když se spustí v komerčním režimu. Posílá soubor s licencí (s vaším jménem a číslem licence), náhodný identifikátor počítače, verzi aplikace a to, zda chcete licenci přenést. Když přidáte další počítač na pomoc (vyžaduje komerční licenci), posílají se mu texty k přečtení a ukázka hlasu šifrovaným spojením. Náš server jen řekne oběma počítačům adresu toho druhého; žádný text ani řeč přes něj nejdou. |
+| **Soukromí od základu** | Žádný účet, žádný cloud, žádná telemetrie. Instalace jednou stáhne modely; potom aplikace funguje offline. První použití Normoxu stáhne jeho modely (27 MB) z Hugging Face a nová verze aplikace může při spuštění stáhnout novější. Kromě toho posílá sama od sebe jediný požadavek: po spuštění zjistí, zda je nová verze (lze vypnout). Jedna výjimka: s komerční licencí se aplikace ptá licenčního serveru, když zapnete komerční režim, když licenci načtete nebo přenesete a když se spustí v komerčním režimu. Posílá soubor s licencí (s vaším jménem a číslem licence), náhodný identifikátor počítače, verzi aplikace a to, zda chcete licenci přenést. Když přidáte další počítač na pomoc (vyžaduje komerční licenci), posílají se mu šifrovaným spojením texty k přečtení, ukázka hlasu a, pokud to nevypnete, natrénovaný hlas bez svých nahrávek. Náš server jen řekne oběma počítačům adresu toho druhého; žádný text ani řeč přes něj nejdou. |
 | **Označeno jako dílo AI** | Každý hlas, který Mimvox vygeneruje, nese ve zvuku značku a jeho soubory tag „AI-generated with Mimvox“, takže takovou řeč lze odlišit od skutečné nahrávky. **Nastavení** > **Zkontrolovat soubor** ji hledá ve zvukovém souboru nebo videu. |
 | **Přesný ukrajinský přízvuk** | Volitelný modul (1,9 GB) čte ukrajinštinu z fonémů s vyznačeným přízvukem: o každém slově rozhoduje slovník a gramatika věty a přesně to také zazní (HolosTTS). Bez něj ukrajinsky mluví OmniVoice jako dřív. |
-| **Další modely pro klonování hlasu** | Pět volitelných modulů přidává další modely pro Řeč a Knihu: VoxCPM2 (6,6 GB, 30 jazyků, v cizím jazyce se nejvíc drží vašeho hlasu), Chatterbox (4 GB, 23 jazyků, v angličtině velmi věrný), ZONOS3-Mini (2,7 GB, 43 jazyků, umí šeptat, křičet a znít smutně, vesele nebo naštvaně), dots.tts (5,9 GB, 53 jazyků) a Qwen3-TTS (8,9 GB, 10 jazyků, umí i nové hlasy podle popisu). VoxCPM2 je asi 7× pomalejší než OmniVoice, Chatterbox a Qwen3-TTS asi 3× a dots.tts asi 2×; ZONOS3-Mini je rychlejší než OmniVoice. |
+| **Další modely pro klonování hlasu** | Pět volitelných modulů přidává další modely pro Řeč a Knihu: VoxCPM2 (6,1 GB, 30 jazyků, v cizím jazyce se nejvíc drží vašeho hlasu), Chatterbox (4 GB, 23 jazyků, v angličtině velmi věrný), ZONOS3-Mini (2,7 GB, 43 jazyků, umí šeptat, křičet a znít smutně, vesele nebo naštvaně), dots.tts (5,6 GB, 53 jazyků) a Qwen3-TTS (8,9 GB, 10 jazyků, umí i nové hlasy podle popisu). VoxCPM2 je asi 7× pomalejší než OmniVoice, Chatterbox a Qwen3-TTS asi 3× a dots.tts asi 2×; ZONOS3-Mini je rychlejší než OmniVoice. |
 | **Aktualizace přímo v aplikaci** | Na novou verzi upozorní banner: **Aktualizovat** ji stáhne, ověří její podpis a nainstaluje, až aplikaci zavřete nebo kliknete na **Restartovat hned** (Windows, macOS, AppImage; u `.deb` je odkaz na stránku ke stažení). Číslo verze v záhlaví otevře okno **Aktualizace**: všechny verze s poznámkami, **Zkontrolovat aktualizace** a instalaci kterékoli verze, i starší. |
 
 ---
@@ -255,7 +255,7 @@ překlad a trénink hlasu).
 | **GPU Intel** | **Vyzkoušeno ve Windows, v Linuxu ještě ne.** Karta Intel Arc (řada A nebo B) nebo procesor Core Ultra s grafikou Arc, ve Windows nebo Linuxu. Instalace ji najde a nainstaluje PyTorch pro XPU. Mějte aktuální grafický ovladač Intel; v Linuxu instalace napíše, který balíček Level Zero doinstalovat, pokud chybí. RVC (trénink a natrénované hlasy) běží také na GPU; část, která kartu Intel použít nemůže, přejde na procesor a aplikace to oznámí. |
 | **macOS** | Apple Silicon přes MPS, ověřeno na MacBooku Pro s M5 Pro. Počítače Mac s procesorem Intel podporované nejsou. |
 | **Jen procesor** | Funguje, ale pomalu: krátká věta trvá asi 1–4 minuty. Asi 12 GB RAM pro OmniVoice a 16 GB pro VoxCPM2 (orientačně, viz tabulka); s 8 GB mluví Chatterbox; nejrychlejší je tu ZONOS3-Mini, na stolním procesoru asi 0,6 s práce na sekundu řeči (viz [Platformy a hardware](#platformy-a-hardware)). |
-| **Místo na disku** | **13 až 70 GB** (s kartou AMD na Linuxu 22 až 88 GB) podle toho, co nainstalujete: asi 13 GB pro hlasové jádro a jeden hlasový model, 70 GB se vším všudy, plus ~0,1 GB na hlas. Instalační obrazovka ukazuje velikost každé části. Instalace se zeptá na umístění (výchozí je místní složka s daty aplikací) a potřebuje tolik místa plus 4 GB volné (`--force` kontrolu přeskočí); `setup --move-to <dir>` přesune existující instalaci. Složka `runtime/index-tts` ze starší instalace (IndexTTS, ~19 GB) se už nepoužívá: instalace nabídne její smazání (`--remove-indextts`). |
+| **Místo na disku** | **13 až 70 GB** (s kartou AMD na Linuxu 22 až 91 GB) podle toho, co nainstalujete: asi 13 GB pro hlasové jádro a jeden hlasový model, 70 GB se vším všudy, plus ~0,1 GB na hlas. Instalační obrazovka ukazuje velikost každé části. Instalace se zeptá na umístění (výchozí je místní složka s daty aplikací) a potřebuje tolik místa plus 4 GB volné (`--force` kontrolu přeskočí); `setup --move-to <dir>` přesune existující instalaci. Složka `runtime/index-tts` ze starší instalace (IndexTTS, ~19 GB) se už nepoužívá: instalace nabídne její smazání (`--remove-indextts`). |
 | **Mikrofon** | Jakýkoli slušný mikrofon; stačí náhlavní souprava nebo stolní mikrofon 15–20 cm od úst. Viz [průvodce nahráváním](../../docs/recording-guide.md). |
 | **Síť** | Je potřeba jednou, při instalaci, ke stažení nástrojů, běhového prostředí a modelů (několik GB z Hugging Face). Potřebuje ji i první použití Normoxu (27 MB). |
 | **Jazyk** | Řeč v 70 jazycích (jazyk textu se nastavuje). Nahrávat můžete anglicky; nejpřirozenějšímu akcentu v jiném jazyce pomůže krátká referenční nahrávka v tomto jazyce. |
@@ -419,6 +419,14 @@ Kde jsou vaše data (hlasy, nahrávky, natrénované modely, vygenerovaný zvuk)
 | Úpravy | Video s titulky |
 | --- | --- |
 | ![Video nadabované do angličtiny vaším hlasem](../../docs/screenshots/redub.png) | ![Titulky přes vaše fotky, každá začíná ve svůj čas](../../docs/screenshots/redub-subtitles.png) |
+
+| Studio | Fronta |
+| --- | --- |
+| ![Nahrávka rozdělená na stopy: každý mluvčí, hudba a efekty](../../docs/screenshots/studio.png) | ![Fronta: trénink hlasu, knihy, texty a návrhy hlasů jeden po druhém](../../docs/screenshots/queue.png) |
+
+| Normox | Pomocné počítače |
+| --- | --- |
+| ![Normox: čísla, data a jednotky zapsané slovy](../../docs/screenshots/normox.png) | ![Knihu čtou tři počítače najednou](../../docs/screenshots/helpers.png) |
 
 | Návrh | Ukázky v Návrhu |
 | --- | --- |

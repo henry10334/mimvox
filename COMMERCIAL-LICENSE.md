@@ -1,7 +1,6 @@
 # Mimvox commercial licence
 
-Valid from the day the next version of Mimvox after 0.13.3 comes out. Until then the
-[text valid from 19 December 2026](https://github.com/tarpetos/mimvox/blob/fe576346/COMMERCIAL-LICENSE.md) applies.
+Valid from 26 December 2026
 
 ## In short
 
@@ -29,9 +28,9 @@ This summary helps you find your way. The sections below are what counts.
   the buyer's, and the person named in the licence file is the one person who may use Mimvox under it.
 - The **licence file** is the signed file you get by email after you pay. It holds your name, your **licence number**
   (such as MVX-0427193) and the date.
-- **Personal mode** and **Commercial mode** are the two positions of the switch at the top of the Mimvox window.
-  `mimvox-server`, the program without a window, has the same two modes and changes them with a command. The mode at the
-  time a file is made decides what that file may be used for.
+- **Commercial mode** is on when the switch in the **Commercial** button at the top of the Mimvox window is on. When it
+  is off, Mimvox is in **Personal mode**. `mimvox-server`, the program without a window, has the same two modes and
+  changes them with a command. The mode at the time a file is made decides what that file may be used for.
 - **Your work** is what you make with Mimvox in Commercial mode, such as speech, subtitles and translations, and
   everything you make from it. A voice itself, meaning a voice file that others can speak with, is not part of it
   (section 4).
@@ -92,8 +91,8 @@ This summary helps you find your way. The sections below are what counts.
 2. **The parts that Commercial mode greys out**: the OmniVoice voice model, voices designed with it, and exact Ukrainian
    word stress (HolosTTS). OmniVoice's own licence forbids commercial use. The word stress relies on a language model
    trained on data that is licensed for non-commercial use only. Getting round the switch gives you no right to use
-   these parts commercially. So you need at least one of the other voice models: ZONOS3-Mini, dots.tts, VoxCPM2 or
-   Chatterbox. They are free to download in the app, and they are not part of what you pay for.
+   these parts commercially. So you need at least one of the other voice models: ZONOS3-Mini, dots.tts, VoxCPM2,
+   Chatterbox or Qwen3-TTS. They are free to download in the app, and they are not part of what you pay for.
 3. **Mimvox itself.** You may not sell it or rent it out, and you may not offer Mimvox as a service, for example a
    website or an API where other people make speech with it. Making speech yourself for a client is allowed. Section 3
    says when the licence can pass to someone else.

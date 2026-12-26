@@ -1,7 +1,6 @@
 # Mimvox: licence terms for the App Store version
 
-Valid from the day the next version of Mimvox after 0.13.3 comes out. Until then the
-[text valid from 20 December 2026](https://github.com/tarpetos/mimvox/blob/fe576346/APP-STORE-LICENSE.md) applies.
+Valid from 26 December 2026
 
 ## In short
 
@@ -52,7 +51,8 @@ This summary helps you find your way. The sections below are what counts.
 1. **Anything made in Personal mode**, before or after the purchase. Make it again in Commercial mode.
 2. **The parts that Commercial mode greys out**: the OmniVoice voice model, voices designed with it, and exact Ukrainian
    word stress. Their authors do not allow commercial use, or trained them on data that does not allow it. Commercial
-   mode needs another voice model: ZONOS3-Mini, dots.tts, VoxCPM2 or Chatterbox. They are free to download in the app.
+   mode needs another voice model: ZONOS3-Mini, dots.tts, VoxCPM2, Chatterbox or Qwen3-TTS. They are free to
+   download in the app.
 3. **Mimvox itself.** You may not sell it, rent it out, or offer it as a service where other people make speech with it.
 4. **A voice itself.** You may sell recordings, but not a voice file that others can speak with.
 5. **The name and the logo of Mimvox.** You may say that you made something with Mimvox, not that we approved it.
