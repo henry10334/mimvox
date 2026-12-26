@@ -138,11 +138,13 @@
   muestra un aviso.
 * **Otros ordenadores pueden ayudar:** Mimvox en otro ordenador, o una segunda tarjeta gráfica en este, puede generar
   voz para este, de modo que un libro, un doblaje o un texto largo se hace en varios a la vez. En el otro ordenador,
-  activa **Ayudar a otro Mimvox** y pega aquí la dirección que muestra, en **Ajustes** > **Otros ordenadores**. Los
-  textos y el clip de la voz le llegan por una conexión cifrada. Si desaparece, el trabajo sigue aquí. Los dos
-  ordenadores avisan cuando un firewall puede impedirlo. Para usar otros ordenadores, este necesita la licencia
-  comercial: una basta para todos los que quieras, y los que ayudan no necesitan ninguna. Una segunda tarjeta gráfica no
-  necesita licencia.
+  pulsa **Pasar al modo ayudante** en **Ajustes** > **Ordenadores ayudantes** y pega aquí, en el mismo lugar, la
+  dirección que muestra. Los textos y el clip de la voz le llegan por una conexión cifrada. Si tiene el módulo
+  **Entrenamiento de voz**, también da a la voz generada el sonido de una voz entrenada; esa voz se le envía entonces,
+  sin sus grabaciones, salvo que lo desactives. Si desaparece, el trabajo sigue aquí. Los dos ordenadores avisan cuando
+  un firewall puede impedirlo. Desde la mayoría de las otras redes basta con el código. Para usar otros ordenadores,
+  este necesita la licencia comercial: una basta para todos los que quieras, y los que ayudan no necesitan ninguna. Una
+  segunda tarjeta gráfica no necesita licencia.
 * **Ayuda de un ordenador sin pantalla:** `mimvox-server receive` hace lo mismo en un servidor, igual que la imagen de
   Docker.
 * **Un modelo que no se inició ya no aparece como no instalado:** cuando OmniVoice estaba instalado pero no se podía
@@ -160,6 +162,9 @@
 * **La voz sigue tras pausar o cancelar justo después de la búsqueda:** **Pausar** o **Cancelar** justo después de que
   Mimvox encontrara quién habla en un libro, mientras los modelos de voz se volvían a cargar, dejaba la voz detenida
   hasta reiniciar Mimvox. Ahora los modelos terminan de cargarse, y pausar y cancelar surten efecto al instante.
+* **Un libro cancelado se cuenta de nuevo:** tras **Cancelar**, el audio borrado de los capítulos sin terminar seguía
+  contando al volver a leer el libro, así que su duración y el tiempo restante se mostraban demasiado largos. Ahora solo
+  cuenta el audio que existe.
 * **Los capítulos leídos más tarde mantienen el orden del libro:** si un libro se empezaba con algunos capítulos sin
   marcar y estos se leían después, el M4B podía tener los capítulos en mal orden, y un capítulo posterior podía
   sustituir el archivo de otro con el mismo título. Ahora el archivo de un capítulo lleva desde el principio su número
@@ -217,6 +222,11 @@
   esto en la aplicación, y había que volver a leer cada capítulo por separado. Al volver a leer capítulos ya no se
   pierden si una voz del libro se eliminó o no se puede usar: Mimvox lo comprueba antes y conserva los archivos
   anteriores.
+* **El ordenador que ayuda dice lo que hace:** su ventana muestra cuánta voz ha generado para el otro ordenador y a qué
+  velocidad, y dice cuándo prepara el modelo de voz o espera la siguiente parte.
+* **Un libro lee solo los capítulos marcados:** desmarque capítulos de un libro en pausa y seguirá sin ellos; el
+  progreso, la duración y el tiempo restante cuentan solo los marcados. Mientras se lee, la pantalla del libro muestra
+  qué hace cada ordenador, cuánta voz ha generado y a qué velocidad.
 
 ## 0.13.3
 

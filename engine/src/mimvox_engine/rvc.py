@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import dataclasses
 import logging
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from . import aio, components, config, gpu_fallback
-from .workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
+from .workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, for_want_of_memory, isolated
 
 log = logging.getLogger("mimvox.rvc")
 
@@ -30,7 +34,53 @@ def index_rate_for(voice_match: float, lang: str | None, voice_lang: str | None)
 
 
 class RvcError(RuntimeError):
-    pass
+    memory = False  # too little of it now
+
+
+def _error(exc: Exception) -> RvcError:
+    error = RvcError(str(exc))
+    error.memory = for_want_of_memory(exc)
+    return error
+
+
+class Converting:
+    """How many clips get the sound of a voice for this computer's own work, and how long that takes."""
+
+    now = 0
+    _speaking = 0
+    _seconds, _since = 0.0, 0.0
+
+    def __enter__(self) -> None:
+        self._count()
+        self.now += 1
+
+    def __exit__(self, *_exc: object) -> None:
+        self._count()
+        self.now -= 1
+
+    @contextlib.contextmanager
+    def beside_speech(self) -> Iterator[None]:
+        """While this computer makes speech too: half of the time is that of the speech."""
+        self._count()
+        self._speaking += 1
+        try:
+            yield
+        finally:
+            self._count()
+            self._speaking -= 1
+
+    def _count(self) -> None:
+        now = asyncio.get_running_loop().time()
+        if self.now:
+            self._seconds += (now - self._since) / (2 if self._speaking else 1)
+        self._since = now
+
+    def seconds(self) -> float:
+        self._count()
+        return self._seconds
+
+
+CONVERTING = Converting()
 
 
 class RvcWorker:
@@ -42,10 +92,11 @@ class RvcWorker:
         self.client = WorkerClient("rvc", [python, *isolated(), WORKER, "--applio", applio], env, start_timeout=240.0)
         self.loaded_model: tuple | None = None
         self.checked = False  # the Intel GPU's probe ran
+        self.holds_received = False  # a voice of another computer is in its memory
         self.client.on_release.append(self._released)
 
     def _released(self) -> None:
-        self.loaded_model = None
+        self.loaded_model, self.holds_received = None, False
 
     @property
     def last_error(self) -> str | None:
@@ -97,7 +148,34 @@ class RvcWorker:
         self, src: str, dst: str, pth: str, index: str, index_rate: float, timeout: float = 180.0, pitch: int = 0
     ) -> float:
         """Returns the worker's elapsed seconds. A conversion the Intel GPU fails is done again on the processor."""
-        params = {"in": src, "out": dst, "pth": pth, "index": index, "idx": float(index_rate), "pitch": int(pitch)}
+        with CONVERTING:
+            took = await self._convert({"pth": pth, "index": index}, src, dst, index_rate, timeout, pitch)
+        self.loaded_model, self.holds_received = model_sig(pth), False
+        return took
+
+    async def convert_received(self, src: Path, dst: Path, voice: Path, index_rate: float, pitch: int) -> float:
+        """With a voice another computer has sent."""
+        self.holds_received = True
+        self.loaded_model = None
+        return await self._convert({"voice": voice}, src, dst, index_rate, 180.0, pitch)
+
+    async def forget_received(self) -> None:
+        if self.holds_received:
+            with contextlib.suppress(WorkerDied):  # its memory is gone all the same
+                await self.client.call("release", start=False, retry=False)
+            self._released()
+
+    async def export(self, pth: str | Path, index: str | Path, out: Path) -> None:
+        """What a conversion on another computer needs."""
+        try:
+            await self.client.call("export", {"pth": pth, "index": index, "out": out}, timeout=180.0)
+        except (WorkerError, WorkerDied, WorkerCancelled) as exc:
+            raise _error(exc) from exc
+
+    async def _convert(
+        self, voice: dict[str, Any], src: str, dst: str, index_rate: float, timeout: float, pitch: int
+    ) -> float:
+        params = {"in": src, "out": dst, **voice, "idx": float(index_rate), "pitch": int(pitch)}
         try:
             await self.check_device()
             try:
@@ -111,13 +189,35 @@ class RvcWorker:
                 res = await self.client.call("convert", params, timeout=timeout)
         except (WorkerError, WorkerDied, WorkerCancelled) as exc:
             self.client.last_error = str(exc)
-            raise RvcError(str(exc)) from exc
-        self.loaded_model = model_sig(pth)
+            raise _error(exc) from exc
         return float(res.get("elapsed", 0.0))
 
     async def stop(self) -> None:
         self.loaded_model = None
         await self.client.stop()
+
+
+@dataclasses.dataclass
+class Conversion:
+    """How one block gets the sound of a trained voice, on this computer or where the block was made."""
+
+    worker: RvcWorker
+    pth: str | Path
+    index: str | Path
+    index_rate: float
+    pitch: int = 0
+    done: bool = False
+
+    def voice(self) -> tuple:
+        """What tells it from other voices, and from the same one after another training."""
+        return model_sig(self.pth), model_sig(self.index) if self.index else None
+
+    async def finish(self, path: str | Path, dst: Path) -> Path:
+        """The converted block: ``path`` itself when it came converted."""
+        if self.done:
+            return Path(path)
+        await self.worker.convert(path, dst, self.pth, self.index, self.index_rate, pitch=self.pitch)
+        return dst
 
 
 def model_sig(pth: str | Path) -> tuple | None:
@@ -149,6 +249,11 @@ def get(runtime: dict[str, Any]) -> RvcWorker | None:
     if _WORKER is None:
         _WORKER = RvcWorker(py, applio)
     return _WORKER
+
+
+async def forget_received() -> None:
+    if _WORKER is not None:
+        await _WORKER.forget_received()
 
 
 async def check_device(runtime: dict[str, Any]) -> None:

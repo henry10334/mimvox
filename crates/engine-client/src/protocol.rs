@@ -1578,11 +1578,29 @@ pub struct BookTotals {
     pub elapsed_s: f32,
     #[serde(default)]
     pub rtf: Option<f32>,
+    /// Seconds of audio made in a second now; `None` until it is known.
+    #[serde(default)]
+    pub speed: Option<f32>,
     #[serde(default)]
     pub eta_s: Option<f32>,
     /// Extrapolated from what is made.
     #[serde(default)]
     pub est_audio_s: Option<f32>,
+}
+
+/// The chapters that are read now, were read last or are read next, without those read before.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct BookReading {
+    #[serde(default)]
+    pub indexes: Vec<u32>,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub chapters: u32,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub chapters_done: u32,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub place: u32,
+    #[serde(flatten)]
+    pub totals: BookTotals,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1596,6 +1614,9 @@ pub struct BookChapterRow {
     /// `waiting` | `partial` | `done`.
     #[serde(default)]
     pub status: String,
+    /// Left out for now.
+    #[serde(default)]
+    pub skipped: bool,
     #[serde(default, deserialize_with = "de::u32_or_zero")]
     pub segment: u32,
     #[serde(default, deserialize_with = "de::u32_or_zero")]
@@ -1627,6 +1648,9 @@ pub struct BookSummary {
     /// `new` | `running` | `paused` | `done` | `error` | `cancelled`.
     #[serde(default)]
     pub status: String,
+    /// Which of the chapters to read `current` is, from 1; those left out for now are not in `chapters` either.
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub place: u32,
     /// Left running by an engine that stopped: resumable.
     #[serde(default)]
     pub interrupted: bool,
@@ -1654,7 +1678,22 @@ pub struct BookSummary {
     #[serde(flatten)]
     pub totals: BookTotals,
     #[serde(default)]
+    pub reading: Option<BookReading>,
+    #[serde(default)]
     pub chapter_list: Vec<BookChapterRow>,
+}
+
+impl BookSummary {
+    /// The whole book when the engine did not tell.
+    pub fn now(&self) -> BookReading {
+        self.reading.clone().unwrap_or_else(|| BookReading {
+            indexes: Vec::new(),
+            chapters: self.chapters,
+            chapters_done: self.chapters_done,
+            place: self.place,
+            totals: self.totals.clone(),
+        })
+    }
 }
 
 /// `book.start` / `book.resume`.
@@ -1669,6 +1708,8 @@ pub struct BookStarted {
     pub accent_note: Option<String>,
     #[serde(default)]
     pub reference_note: Option<String>,
+    #[serde(default)]
+    pub reading: Option<BookReading>,
 }
 
 /// `book.progress`: after every segment and when a chapter starts.
@@ -1677,6 +1718,8 @@ pub struct BookProgress {
     pub id: String,
     #[serde(default, deserialize_with = "de::u32_or_zero")]
     pub chapter: u32,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub place: u32,
     #[serde(default, deserialize_with = "de::u32_or_zero")]
     pub chapters: u32,
     #[serde(default, deserialize_with = "de::u32_or_zero")]
@@ -1697,6 +1740,8 @@ pub struct BookProgress {
     pub stage_eta_s: Option<f32>,
     #[serde(flatten)]
     pub totals: BookTotals,
+    #[serde(default)]
+    pub reading: Option<BookReading>,
 }
 
 /// `book.chapter`
@@ -1711,6 +1756,8 @@ pub struct BookChapterDone {
     pub duration_s: f32,
     #[serde(default)]
     pub rtf: Option<f32>,
+    #[serde(default)]
+    pub reading: Option<BookReading>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1722,8 +1769,12 @@ pub struct BookDone {
     pub m4b: Option<PathBuf>,
     #[serde(default)]
     pub m4b_requested: bool,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub chapters: u32,
     #[serde(flatten)]
     pub totals: BookTotals,
+    #[serde(default)]
+    pub reading: Option<BookReading>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -2007,6 +2058,28 @@ pub struct Receiver {
     /// Seconds of speech it made since the engine started.
     #[serde(default, deserialize_with = "de::f32_or_zero")]
     pub speech_s: f32,
+    /// Trained voices may be sent there.
+    #[serde(default)]
+    pub trained_voices: bool,
+    /// Whether it converts to a trained voice: `ready`, `sending`, `missing`, `old`, `memory` or `failed`.
+    #[serde(default)]
+    pub converting: Option<String>,
+    #[serde(flatten)]
+    pub work: Work,
+}
+
+/// What a computer does for the reading, text or dub of now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Work {
+    /// `speech`, `voice` (it gives speech the sound of the voice), `loading`, `waiting`, or `own` work.
+    #[serde(default)]
+    pub doing: Option<String>,
+    /// Seconds of speech it made for it.
+    #[serde(default, deserialize_with = "de::f32_or_zero")]
+    pub made_s: f32,
+    /// Seconds of speech it makes in a second now; `None` until it is known.
+    #[serde(default)]
+    pub speed: Option<f32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -2030,6 +2103,9 @@ pub struct Receivers {
     pub receivers: Vec<Receiver>,
     #[serde(default)]
     pub cards: Vec<OtherCard>,
+    /// This computer's own part.
+    #[serde(default)]
+    pub here: Work,
 }
 
 pub fn receivers_list() -> Request {
@@ -2043,6 +2119,10 @@ pub fn receivers_add(address: &str) -> Request {
 
 pub fn receivers_set(id: &str, on: bool) -> Request {
     ("receivers.set", json!({ "id": id, "on": on }))
+}
+
+pub fn receivers_trained_voices(id: &str, sent: bool) -> Request {
+    ("receivers.set", json!({ "id": id, "trained_voices": sent }))
 }
 
 pub fn receivers_remove(id: &str) -> Request {
@@ -2090,12 +2170,13 @@ mod tests {
         let data = json!({ "receivers": [{
             "id": "r1", "address": "mimvox://192.168.1.7:7862", "name": "Study", "on": true, "connected": false,
             "reason": "busy", "by": "Laptop", "system": null, "device": null, "models": [], "busy": false,
-            "blocks": 3, "speech_s": 61.5,
+            "blocks": 3, "speech_s": 61.5, "trained_voices": true, "converting": "old",
         }] });
         let EngineEvent::Receivers(list) = event("receivers", data) else { panic!() };
         let r = &list.receivers[0];
         assert_eq!((r.name.as_str(), r.by.as_deref(), r.device.as_deref()), ("Study", Some("Laptop"), None));
         assert_eq!((r.blocks, r.speech_s, list.cards.len()), (3, 61.5, 0));
+        assert_eq!((r.trained_voices, r.converting.as_deref()), (true, Some("old")));
     }
 
     #[test]

@@ -134,11 +134,13 @@
   sesi bir uyarı gösterir.
 * **Diğer bilgisayarlar yardım edebilir:** başka bir bilgisayardaki Mimvox ya da bu bilgisayardaki ikinci bir ekran
   kartı bu bilgisayar için konuşma oluşturabilir; böylece bir kitap, dublaj veya uzun metin aynı anda birkaçında
-  hazırlanır. Diğer bilgisayarda **Başka bir Mimvox'a yardım et** seçeneğini açın ve gösterdiği adresi burada
-  **Ayarlar** > **Diğer bilgisayarlar** bölümüne yapıştırın. Metinler ve ses klibi oraya şifreli bir bağlantıyla gider.
-  O bilgisayar kaybolursa iş burada sürer. Bir güvenlik duvarı engel olabilecekse iki bilgisayar da bunu söyler. Diğer
-  bilgisayarları kullanmak için bu bilgisayarda ticari lisans gerekir: bir lisans istediğiniz kadar bilgisayara yeter,
-  yardım eden bilgisayarlara ise gerekmez. İkinci bir ekran kartı için lisans gerekmez.
+  hazırlanır. Diğer bilgisayarda **Ayarlar** > **Yardımcı bilgisayarlar** bölümünde **Yardımcı moduna geç** düğmesine
+  basın ve gösterdiği adresi burada aynı yere yapıştırın. Metinler ve ses klibi oraya şifreli bir bağlantıyla gider.
+  **Ses eğitimi** modülü varsa konuşmaya eğitilmiş bir sesin tınısını da verir; siz kapatmadıkça o ses de kayıtları
+  olmadan oraya gönderilir. O bilgisayar kaybolursa iş burada sürer. Bir güvenlik duvarı engel olabilecekse iki
+  bilgisayar da bunu söyler. Diğer ağların çoğundan yalnızca kod yeterlidir. Diğer bilgisayarları kullanmak için bu
+  bilgisayarda ticari lisans gerekir: bir lisans istediğiniz kadar bilgisayara yeter, yardım eden bilgisayarlara ise
+  gerekmez. İkinci bir ekran kartı için lisans gerekmez.
 * **Ekransız bir bilgisayardan yardım:** `mimvox-server receive` aynı işi bir sunucuda yapar, Docker imajı da öyle.
 * **Başlamayan bir model artık yüklü değil diye gösterilmiyor:** OmniVoice yüklü olduğu hâlde açılamadığında Mimvox
   yüklü olmadığını söylüyordu. Artık modelin başlamadığını söylüyor.
@@ -155,6 +157,9 @@
 * **Aramadan hemen sonra duraklatma veya iptalde konuşma devam eder:** Mimvox bir kitapta kimin konuştuğunu bulduktan
   hemen sonra, ses modelleri yeniden yüklenirken **Duraklat** veya **İptal** seçilince konuşma, Mimvox yeniden
   başlatılana kadar duruyordu. Modellerin yüklenmesi artık tamamlanıyor, duraklatma ve iptal de hemen etkili oluyor.
+* **İptal edilen kitap baştan hesaplanır:** **İptal** düğmesinden sonra, bitmemiş bölümlerin silinen sesi kitap yeniden
+  okunurken hâlâ sayılıyordu; bu yüzden kitabın süresi ve kalan süre fazla görünüyordu. Artık yalnızca gerçekten var
+  olan ses sayılır.
 * **Sonradan okunan bölümler kitabın sırasını korur:** bir kitap bazı bölümler işaretlenmeden başlatılıp bunlar sonra
   okunduğunda, M4B'deki bölümler yanlış sırada olabiliyordu ve sonraki bir bölüm aynı başlıklı başka bir bölümün
   dosyasının yerine geçebiliyordu. Artık bir bölümün dosyası baştan beri kitaptaki numarasını taşır: 3. ve 5.
@@ -211,6 +216,11 @@
   bölümün tümünü yeniden oku**, okunmuş bölümleri şimdi seçili seslerle yeniden okur. 0.9.0'dan beri uygulamada buna
   ulaşılamıyordu ve her bölümün ayrı ayrı yeniden okunması gerekiyordu. Kitabın bir sesi silinmişse veya
   kullanılamıyorsa bölümler yeniden okunurken artık kaybolmaz: Mimvox önce bunu denetler ve eski dosyaları korur.
+* **Yardım eden bilgisayar ne yaptığını söylüyor:** penceresi diğer bilgisayar için ne kadar konuşma oluşturduğunu ve ne
+  kadar hızlı olduğunu gösterir, ses modelini ne zaman hazırladığını veya sonraki parçayı ne zaman beklediğini söyler.
+* **Kitap yalnızca işaretli bölümleri okur:** duraklatılmış bir kitapta bölümlerin işaretini kaldırın, kitap onlar
+  olmadan devam eder; ilerleme, uzunluk ve kalan süre yalnızca işaretli bölümleri kapsar. Okuma sırasında kitap ekranı
+  her bilgisayarın ne yaptığını, ne kadar konuşma oluşturduğunu ve ne kadar hızlı olduğunu gösterir.
 
 ## 0.13.3
 

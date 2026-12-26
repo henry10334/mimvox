@@ -1,14 +1,15 @@
 use super::components::{Button, Tone, badge, glass_card, icon_button, icon_el, icons, switch};
 use super::licence;
 use super::shell::{self, EngineStatus};
-use super::theme::{Palette, radius, ty};
+use super::theme::{Palette, motion, radius, ty};
 use super::voices::kit;
 use crate::engine::EngineMsg;
-use crate::engine::protocol::{self, EngineEvent, OtherCard, Receiver, ReceiverModel, Receivers};
+use crate::engine::protocol::{self, EngineEvent, OtherCard, Receiver, ReceiverModel, Receivers, Work};
 use crate::i18n::{Said, t, tf, tn};
 use crate::state::AppState;
-use rune::{Align, El, TextEdit, TextStyle, col, el, row, text};
+use rune::{Align, Color, El, TextEdit, TextStyle, col, el, row, text};
 use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
 
 const CARD: &str = "mimvox-card://";
 
@@ -22,8 +23,13 @@ pub struct ReceiversState {
     address: TextEdit,
     /// Said until the line it is about changes.
     error: Option<(String, Said)>,
-    /// The window is too low for the large picture.
-    pub(super) short: std::cell::Cell<bool>,
+    pub(super) window_h: std::cell::Cell<f32>,
+    /// The computers in the order they are shown, this one with them.
+    crew: Vec<Member>,
+    /// All of them are shown.
+    crew_open: bool,
+    /// The other computers as they were first seen: the place of each is its colour.
+    colours: Vec<String>,
     confirm_remove: Option<String>,
     /// The other computers that have worked on what is being made now.
     helping: BTreeSet<String>,
@@ -31,6 +37,33 @@ pub struct ReceiversState {
     helped_by: BTreeSet<String>,
     /// The speed reached with help, by `book::preset`, and with whose.
     rates: HashMap<String, (BTreeSet<String>, f32)>,
+}
+
+const HERE: &str = "here";
+const CREW: usize = 4;
+const TOP_LINE: [f32; 4] = [1.0, 0.0, 0.0, 0.0];
+const TITLE: TextStyle = TextStyle::new(13.5, 600.0).lh(18.0);
+const SPEED: TextStyle = TextStyle::new(15.0, 700.0).lh(20.0).features("'tnum' 1");
+const TOTAL: TextStyle = TextStyle::new(18.0, 700.0).lh(24.0).features("'tnum' 1");
+const SETTLE: Duration = Duration::from_secs(4);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Standing {
+    Works,
+    Waits,
+    Broken,
+}
+
+/// A computer waits for a moment between two parts: only what lasts moves it in the list.
+struct Member {
+    id: String,
+    standing: Standing,
+    next: Option<(Standing, Instant)>,
+}
+
+/// The window is too low for everything.
+pub fn low(s: &AppState) -> bool {
+    (1.0..720.0).contains(&s.receivers.window_h.get())
 }
 
 fn is_card(r: &Receiver) -> bool {
@@ -52,18 +85,23 @@ pub fn offered(s: &AppState) -> bool {
 
 /// What is wrong with a pasted line.
 #[cfg(feature = "receivers")]
-fn wrong(line: &str) -> Option<Said> {
+fn wrong(line: &str, code_is_enough: bool) -> Option<Said> {
     use mimvox_receivers::address::{self, Address, AddressError};
+    let alone = !line.contains("://");
     match address::parse(line) {
         Ok(Address::Net { .. }) => None,
-        Ok(Address::Card(_)) | Err(AddressError::NotAnAddress) => Some(Said::key("receivers.not_address")),
+        Ok(Address::Code(_)) if code_is_enough => None,
+        Err(AddressError::BadCode) if alone && code_is_enough => Some(Said::key("receivers.bad_code_alone")),
+        Err(AddressError::NotAnAddress) if code_is_enough => Some(Said::key("receivers.not_code_or_address")),
+        Ok(_) | Err(AddressError::NotAnAddress) => Some(Said::key("receivers.not_address")),
+        Err(AddressError::BadCode) if alone => Some(Said::key("receivers.not_address")),
         Err(AddressError::NoCode) => Some(Said::key("receivers.no_code")),
         Err(AddressError::BadCode) => Some(Said::key("receivers.bad_code")),
     }
 }
 
 #[cfg(not(feature = "receivers"))]
-fn wrong(_: &str) -> Option<Said> {
+fn wrong(_: &str, _: bool) -> Option<Said> {
     None
 }
 
@@ -103,6 +141,7 @@ pub fn rate(s: &AppState, preset: &str) -> Option<f32> {
 pub fn begin(s: &mut AppState) {
     s.receivers.helping.clear();
     s.receivers.helped_by.clear();
+    s.receivers.crew.clear();
 }
 
 fn ask(s: &mut AppState, (method, params): protocol::Request) -> Option<u64> {
@@ -115,6 +154,9 @@ fn take(s: &mut AppState, list: Receivers) {
     s.receivers.helped_by.extend(made.iter().map(|r| r.id.clone()));
     s.receivers.helping.extend(made.into_iter().filter(|r| !is_card(r)).map(|r| r.id.clone()));
     s.receivers.list = list;
+    if making(s) {
+        settle(s, Instant::now());
+    }
     let asked = s.receivers.confirm_remove.take();
     s.receivers.confirm_remove = asked.filter(|id| others(s).any(|r| r.id == *id));
 }
@@ -202,7 +244,7 @@ fn add(s: &mut AppState) {
     if line.trim().is_empty() || !ready(s) || s.receivers.add_req.is_some() {
         return;
     }
-    if let Some(said) = wrong(&line) {
+    if let Some(said) = wrong(&line, super::receiver::code_is_enough(s)) {
         s.receivers.error = Some((line, said));
         return;
     }
@@ -215,6 +257,14 @@ fn set_on(s: &mut AppState, id: &str, on: bool) {
     s.receivers.change_req = Some(req);
     if let Some(r) = s.receivers.list.receivers.iter_mut().find(|r| r.id == id) {
         r.on = on;
+    }
+}
+
+fn set_trained_voices(s: &mut AppState, id: &str, on: bool) {
+    let Some(req) = ask(s, protocol::receivers_trained_voices(id, on)) else { return };
+    s.receivers.change_req = Some(req);
+    if let Some(r) = s.receivers.list.receivers.iter_mut().find(|r| r.id == id) {
+        r.trained_voices = on;
     }
 }
 
@@ -248,7 +298,7 @@ fn look_of(s: &AppState, r: &Receiver) -> Look {
     }
     if r.connected {
         return if r.busy {
-            look(Tone::Accent, &t("receivers.working"), None)
+            look(Tone::Accent, &does(&r.work).unwrap_or_else(|| t("receivers.working")), None)
         } else if shares_a_model(s, r) {
             look(Tone::Success, &t("receivers.connected"), None)
         } else {
@@ -260,7 +310,8 @@ fn look_of(s: &AppState, r: &Receiver) -> Look {
     match r.reason.as_deref() {
         None => look(Tone::Neutral, &t("receivers.connecting"), None),
         Some("closed") => {
-            let what = tf("receivers.closed_what", &[("switch", &t("receiver.turn_on"))]);
+            let what =
+                tf("receivers.closed_what", &[("section", &t("receivers.title")), ("button", &t("receiver.switch"))]);
             look(Tone::Warning, &t("receivers.closed"), Some(&what))
         }
         Some("firewall") => {
@@ -270,6 +321,14 @@ fn look_of(s: &AppState, r: &Receiver) -> Look {
         Some("silent") => {
             let what = tf("receivers.silent_what", &[("port", &port(r))]);
             look(Tone::Warning, &t("receivers.unreachable"), Some(&what))
+        }
+        Some("no_way") => {
+            let what = tf("receivers.no_way_what", &[("port", &port(r))]);
+            look(Tone::Warning, &t("receivers.no_way"), Some(&what))
+        }
+        Some("no_server") => look(Tone::Warning, &t("receivers.no_server"), Some(&t("receivers.no_server_what"))),
+        Some("unreachable") if r.address.is_empty() => {
+            look(Tone::Warning, &t("receivers.unreachable"), Some(&t("receivers.unreachable_code")))
         }
         Some("not_allowed") => {
             let mac = cfg!(target_os = "macos");
@@ -289,8 +348,13 @@ fn look_of(s: &AppState, r: &Receiver) -> Look {
     }
 }
 
+/// One known by its code has no address; its port is then the usual one.
 fn port(r: &Receiver) -> &str {
-    r.address.rsplit_once(':').map_or("", |(_, port)| port)
+    r.address.rsplit_once(':').map_or("7862", |(_, port)| port)
+}
+
+fn called(r: &Receiver) -> String {
+    if r.name.is_empty() { t("receiver.other_computer") } else { r.name.clone() }
 }
 
 fn shares_a_model(s: &AppState, r: &Receiver) -> bool {
@@ -306,14 +370,328 @@ fn device(r: &Receiver) -> Option<String> {
     }
 }
 
-fn made(r: &Receiver) -> Option<String> {
-    (r.speech_s >= 1.0).then(|| tf("receivers.made", &[("len", &super::book::fmt_len(r.speech_s))]))
+pub fn speech_made(seconds: f32) -> Option<String> {
+    (seconds >= 1.0).then(|| tf("receivers.made", &[("len", &super::book::fmt_len(seconds))]))
+}
+
+fn made(work: &Work) -> Option<String> {
+    speech_made(work.made_s)
+}
+
+fn speed(work: &Work) -> Option<String> {
+    work.speed.filter(|x| *x > 0.0).map(|x| tf("receivers.speed", &[("x", &super::book::fmt_times(x))]))
+}
+
+fn does(work: &Work) -> Option<String> {
+    Some(match work.doing.as_deref()? {
+        "speech" => t("receivers.does_speech"),
+        "voice" => t("receivers.does_voice"),
+        "loading" => t("receivers.does_loading"),
+        "own" => t("receivers.does_own"),
+        "memory" => t("receivers.does_memory"),
+        _ => return None,
+    })
+}
+
+/// The other computers and cards that are to help.
+fn crew(s: &AppState) -> impl Iterator<Item = &Receiver> {
+    s.receivers.list.receivers.iter().filter(|r| r.on && (is_card(r) || licensed(s) && offered(s)))
+}
+
+fn standing(s: &AppState, r: &Receiver) -> Standing {
+    if look_of(s, r).what.is_some() { Standing::Broken } else { standing_of(&r.work) }
+}
+
+fn standing_of(work: &Work) -> Standing {
+    match work.doing.as_deref() {
+        Some("speech" | "voice" | "loading") => Standing::Works,
+        _ => Standing::Waits,
+    }
+}
+
+/// Orders the computers anew once one works, waits or fails for some seconds, not with every part they make.
+fn settle(s: &mut AppState, now: Instant) {
+    let mut found = vec![(HERE.to_owned(), standing_of(&s.receivers.list.here), s.receivers.list.here.made_s)];
+    found.extend(crew(s).map(|r| (r.id.clone(), standing(s, r), r.work.made_s)));
+    for r in &s.receivers.list.receivers {
+        if !s.receivers.colours.contains(&r.id) {
+            s.receivers.colours.push(r.id.clone());
+        }
+    }
+    let before = s.receivers.crew.len();
+    let mut crew = std::mem::take(&mut s.receivers.crew);
+    crew.retain(|m| found.iter().any(|(id, ..)| *id == m.id));
+    let mut moved = crew.len() != before;
+    for (id, standing, _) in &found {
+        let Some(m) = crew.iter_mut().find(|m| m.id == *id) else {
+            crew.push(Member { id: id.clone(), standing: *standing, next: None });
+            moved = true;
+            continue;
+        };
+        m.next = m.next.filter(|(next, _)| next == standing).or(Some((*standing, now)));
+        if m.standing == *standing {
+            m.next = None;
+        } else if m.next.is_some_and(|(_, since)| now.duration_since(since) >= SETTLE) {
+            (m.standing, m.next) = (*standing, None);
+            moved = true;
+        }
+    }
+    if moved {
+        let made = |id: &str| found.iter().find(|(f, ..)| f == id).map_or(0.0, |f| f.2);
+        crew.sort_by(|a, b| {
+            let here = |m: &Member| m.id != HERE;
+            let order = here(a).cmp(&here(b)).then(a.standing.cmp(&b.standing));
+            order.then(made(&b.id).total_cmp(&made(&a.id)))
+        });
+    }
+    s.receivers.crew = crew;
+}
+
+pub fn has_crew(s: &AppState) -> bool {
+    crew(s).next().is_some()
+}
+
+fn colour(s: &AppState, p: Palette, id: &str) -> Color {
+    match s.receivers.colours.iter().position(|seen| seen == id) {
+        Some(at) => p.helpers[at % p.helpers.len()],
+        None => p.accent,
+    }
+}
+
+fn crew_name(r: &Receiver) -> String {
+    if is_card(r) { device(r).unwrap_or_else(|| t("receivers.other_card")) } else { called(r) }
+}
+
+fn place(s: &AppState, id: &str) -> usize {
+    s.receivers.crew.iter().position(|m| m.id == id).unwrap_or(usize::MAX)
+}
+
+/// The read part of a book by who made it, in the order of the panel. What none of them made comes last.
+pub fn pieces(s: &AppState, p: Palette, audio_s: f32) -> Option<Vec<(Color, f32, String)>> {
+    let here = &s.receivers.list.here;
+    let mut made: Vec<(&str, String, f32)> = vec![(HERE, t("receiver.this_computer"), here.made_s)];
+    made.extend(crew(s).map(|r| (r.id.as_str(), crew_name(r), r.work.made_s)));
+    made.sort_by_key(|(id, ..)| place(s, id));
+    let earlier = audio_s - made.iter().map(|m| m.2).sum::<f32>();
+    let whole = audio_s.max(audio_s - earlier);
+    if whole <= 0.0 {
+        return None;
+    }
+    let piece = |color, name: String, len: f32| {
+        (len >= 1.0).then(|| (color, len / whole, format!("{name} · {}", super::book::fmt_len(len))))
+    };
+    let mut pieces: Vec<_> =
+        made.into_iter().filter_map(|(id, name, len)| piece(colour(s, p, id), name, len)).collect();
+    pieces.extend(piece(p.past, t("receivers.made_earlier"), earlier));
+    (!pieces.is_empty()).then_some(pieces)
+}
+
+fn row_h(s: &AppState) -> f32 {
+    const ROW: f32 = 42.0;
+    let all = (crew(s).count() + 1) as f32;
+    match low(s) {
+        true => 24.0,
+        false if s.receivers.crew_open && all * ROW > s.receivers.window_h.get() - 561.0 => 36.0,
+        false => ROW,
+    }
+}
+
+/// How many of `all` computers stand in the closed list: whole rows that fit beside two chapters.
+fn crew_rows(s: &AppState, all: usize) -> usize {
+    let beside = if low(s) { 572.0 } else { 636.0 };
+    let room = ((s.receivers.window_h.get() - beside).max(0.0) / row_h(s)) as usize;
+    let room = if s.receivers.crew_open && !low(s) { CREW } else { room };
+    match all {
+        _ if all <= (room + 1).min(CREW + 1) => all,
+        _ => room.clamp(1, CREW),
+    }
+}
+
+/// The height of the list, with its button.
+pub fn crew_height(s: &AppState) -> f32 {
+    let all = crew(s).count() + 1;
+    let closed = crew_rows(s, all);
+    let fold = if closed < all { 1 } else { 0 };
+    row_h(s) * (fold + if s.receivers.crew_open { all } else { closed }) as f32
+}
+
+/// What every computer does for the book that is read, how much of it and how fast.
+pub fn crew_panel(s: &AppState, p: Palette) -> Option<El> {
+    if !has_crew(s) {
+        return None;
+    }
+    struct Row<'a> {
+        id: &'a str,
+        name: String,
+        glyph: &'static rune::Icon,
+        ink: Color,
+        said: String,
+        what: Option<String>,
+        standing: Standing,
+        work: &'a Work,
+    }
+    let row_of = |id, name, work, broken: Option<Look>| {
+        let was = s.receivers.crew.get(place(s, id)).map(|m| m.standing);
+        let standing = match (&broken, standing_of(work)) {
+            (Some(_), _) => Standing::Broken,
+            (None, Standing::Waits) if was == Some(Standing::Works) => Standing::Works,
+            (None, now) => now,
+        };
+        let (ink, said, what) = match broken {
+            Some(look) => (look.tone.color(p), look.said, look.what),
+            None if standing == Standing::Works => {
+                (p.text_dim, does(work).unwrap_or_else(|| t("receivers.does_speech")), None)
+            }
+            None => {
+                let short = work.doing.as_deref() == Some("memory");
+                let ink = if short { p.warn } else { p.text_dim };
+                (ink, does(work).unwrap_or_else(|| t("receivers.does_waiting")), None)
+            }
+        };
+        Row { id, name, glyph: &icons::COMPUTER, ink, said, what, standing, work }
+    };
+    let mut rows = vec![row_of(HERE, t("receiver.this_computer"), &s.receivers.list.here, None)];
+    rows.extend(crew(s).map(|r| {
+        let look = look_of(s, r);
+        row_of(&r.id, crew_name(r), &r.work, (!r.connected || look.what.is_some()).then_some(look))
+    }));
+    rows.sort_by_key(|r| place(s, r.id));
+    let times = |r: &Row| r.work.speed.filter(|x| *x > 0.0 && r.standing != Standing::Broken);
+    let working = rows.iter().filter(|r| r.standing == Standing::Works).count();
+    let total: f32 = rows.iter().filter_map(times).sum();
+    let most = rows.iter().map(|r| r.work.made_s).fold(1.0, f32::max);
+    let (low, row_h) = (low(s), row_h(s));
+    let (head_h, fold_h) = if low { (28.0, 24.0) } else { (42.0, 34.0) };
+    let head = row()
+        .key("crew-head")
+        .w_full()
+        .h(head_h)
+        .px(14.0)
+        .gap(10.0)
+        .center_y()
+        .child(text(t("receivers.crew")).font(TITLE).color(p.text))
+        .child(badge(
+            p,
+            &tf("receivers.crew_working", &[("n", &working), ("total", &rows.len())]),
+            if working > 0 { Tone::Accent } else { Tone::Neutral },
+        ))
+        .child(el().grow(1.0))
+        .children((total > 0.0).then(|| {
+            let x = format!("{}×", super::book::fmt_times(total));
+            row()
+                .key("crew-speed")
+                .gap(7.0)
+                .center_y()
+                .child(text(x).font(if low { SPEED } else { TOTAL }).color(p.text))
+                .child(text(t("receivers.real_time")).font(ty::CAPTION).color(p.text_dim))
+        }));
+    let closed = crew_rows(s, rows.len());
+    let folds = closed < rows.len();
+    let open = s.receivers.crew_open || !folds;
+    let shown = if open { rows.len() } else { closed };
+    let hidden: Vec<&Row> = rows[shown..].iter().filter(|r| r.standing == Standing::Broken).collect();
+    let computer = |r: &Row| {
+        let color = colour(s, p, r.id);
+        let dim = if r.standing == Standing::Works { 1.0 } else { 0.55 };
+        let ink = p.text.alpha(if r.standing == Standing::Waits { 0.65 } else { 1.0 });
+        let said = text(r.said.clone()).font(ty::CAPTION).color(r.ink).truncate();
+        let said = match &r.what {
+            Some(what) => said.help(what.clone()),
+            None => said,
+        };
+        let name = text(r.name.clone()).font(TITLE).color(ink).truncate();
+        let len = (r.work.made_s >= 1.0).then(|| super::book::fmt_len(r.work.made_s));
+        let len = text(len.unwrap_or_else(|| "–".into())).font(ty::NUM).color(p.text_dim);
+        let speed = match times(r) {
+            Some(x) => text(format!("{}×", super::book::fmt_times(x))).font(SPEED).color(ink),
+            None => text("–").font(ty::NUM).color(p.text_dim),
+        };
+        let numbers = [len.w(76.0).align(Align::End), speed.w(52.0).align(Align::End)];
+        let line = row().key(format!("crew-{}", r.id)).w_full().h(row_h).px(14.0).gap(12.0).center_y();
+        let line = line.border_sides(TOP_LINE, p.well_rim);
+        if low {
+            let glyph = icon_el(r.glyph, 14.0, color.alpha(dim));
+            return line.child(glyph).child(name.max_w(220.0)).child(said.grow(1.0).min_w(0.0)).children(numbers);
+        }
+        let tile = el()
+            .size(30.0, 30.0)
+            .radius(radius::CONTROL)
+            .center()
+            .fill(color.alpha(0.09 * dim))
+            .border(1.0, color.alpha(0.28 * dim))
+            .child(icon_el(r.glyph, 17.0, color.alpha(dim)));
+        let bar = el().grow(1.0).min_w(0.0).h(5.0).radius(2.5).fill(p.well_rim).clip_rounded(2.5).child(
+            el().key("made")
+                .h(5.0)
+                .radius(2.5)
+                .w_frac(r.work.made_s / most)
+                .fill(color.alpha(dim))
+                .motion(motion::SOFT),
+        );
+        line.child(tile).child(col().w(205.0).child(name).child(said)).child(bar).children(numbers)
+    };
+    let least = row_h * shown.min(2) as f32;
+    let list = col()
+        .key("crew-scroll")
+        .w_full()
+        .shrink()
+        .min_h(least)
+        .scroll(rune::ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(10.0)
+        .child(col().w_full().children(rows[..shown].iter().map(computer)));
+    let fold = folds.then(|| {
+        let said = match open {
+            true => t("receivers.show_less"),
+            false => tf("receivers.show_more", &[("n", &(rows.len() - shown))]),
+        };
+        let n = hidden.len() as u64;
+        let unreachable = hidden.iter().all(|r| r.said == t("receivers.unreachable"));
+        let trouble = (n > 0).then(|| match unreachable {
+            true => tn("receivers.crew_unreachable", n, &[]),
+            false => tn("receivers.crew_broken", n, &[]),
+        });
+        let trouble = trouble.map(|said| format!("· {said}"));
+        row()
+            .key("crew-fold")
+            .role("button")
+            .label(format!("{said} {}", trouble.as_deref().unwrap_or_default()).trim_end().to_owned())
+            .w_full()
+            .h(fold_h)
+            .gap(6.0)
+            .center()
+            .fill(p.glass_top)
+            .border_sides(TOP_LINE, p.well_rim)
+            .hover(p.glass_hover)
+            .focusable(true)
+            .on_press(|s: &mut AppState| s.receivers.crew_open = !s.receivers.crew_open)
+            .child(text(said).font(ty::LABEL).color(p.text_dim).a11y_hidden())
+            .children(trouble.map(|said| text(said).font(ty::LABEL).color(p.warn).a11y_hidden()))
+            .child(icon_el(&icons::CHEVRON_DOWN, 13.0, p.text_dim).rotate(if open {
+                std::f32::consts::PI
+            } else {
+                0.0
+            }))
+    });
+    let least = head_h + least + if folds { fold_h } else { 0.0 };
+    let body = col().w_full().shrink().min_h(least).child(head).child(list).children(fold);
+    let r = radius::CARD;
+    Some(
+        super::components::well(p)
+            .key("crew")
+            .w_full()
+            .shrink_by(100.0)
+            .min_h(least)
+            .radius(r)
+            .clip_rounded(r)
+            .child(body),
+    )
 }
 
 pub fn summary(s: &AppState) -> String {
     if !licensed(s) {
+        // A computer that is to help needs no licence and finds its button here.
         let none = licence::number(s).is_none();
-        return if none { t("receivers.needs_licence") } else { t("receivers.not_used") };
+        return if none { String::new() } else { t("receivers.not_used") };
     }
     match others(s).count() {
         0 => t("receivers.none"),
@@ -329,7 +707,9 @@ pub fn section(s: &AppState, p: Palette) -> El {
     let body = col().key("receivers-section").w_full().gap(12.0).px(6.0).pb(6.0);
     let cards = || s.receivers.list.cards.iter().map(|card| card_row(s, p, card));
     if !licensed(s) {
-        return body.child(offer(s, p)).children(others(s).map(|r| computer_row(s, p, r))).children(cards());
+        let rows = others(s).map(|r| computer_row(s, p, r));
+        let helps = super::receiver::settings_row(s, p);
+        return body.children(helps).child(offer(s, p)).children(rows).children(cards());
     }
     let empty = others(s).next().is_none();
     let error = s.receivers.error.as_ref().filter(|(line, _)| *line == s.receivers.address.text);
@@ -338,7 +718,14 @@ pub fn section(s: &AppState, p: Palette) -> El {
         .key("receivers-new")
         .w_full()
         .gap(8.0)
-        .children(empty.then(|| caption(tf("receivers.where", &[("switch", &t("receiver.turn_on"))]))))
+        .children(empty.then(|| {
+            let (section, button) = (t("receivers.title"), t("receiver.switch"));
+            caption(if super::receiver::code_is_enough(s) {
+                tf("receivers.where_code", &[("section", &section), ("button", &button)])
+            } else {
+                tf("receivers.where", &[("section", &section), ("button", &button)])
+            })
+        }))
         .child(
             row()
                 .key("receivers-new-line")
@@ -362,6 +749,7 @@ pub fn section(s: &AppState, p: Palette) -> El {
         .child(address)
         .children(others(s).map(|r| computer_row(s, p, r)))
         .children(cards())
+        .children(super::receiver::settings_row(s, p))
 }
 
 fn buys(s: &AppState) -> bool {
@@ -374,7 +762,7 @@ fn offer(s: &AppState, p: Palette) -> El {
         let said = text(t("receivers.offer")).font(ty::BODY).color(p.text).wrap();
         return col().key("receivers-offer").w_full().gap(12.0).pb(4.0).child(said).children(licence::way(s, p));
     }
-    let short = s.receivers.short.get();
+    let short = low(s);
     let (gap, title) = if short { (10.0, SHORT_TITLE) } else { (16.0, ty::DISPLAY) };
     let centred = |said: String, font, color| text(said).font(font).color(color).align(Align::Center).wrap();
     let point = |said: String| {
@@ -439,6 +827,11 @@ fn together(p: Palette, short: bool) -> El {
 
 fn address_field(s: &AppState, p: Palette, wrong: bool) -> El {
     let edit = &s.receivers.address;
+    let (name, hint) = if super::receiver::code_is_enough(s) {
+        (t("receivers.code_or_address"), t("receivers.code_or_address"))
+    } else {
+        (t("receivers.address"), "mimvox://".into())
+    };
     let rim = if wrong {
         p.bad.alpha(0.8)
     } else if edit.focused {
@@ -459,11 +852,11 @@ fn address_field(s: &AppState, p: Palette, wrong: bool) -> El {
         .child(
             rune::text_input(edit, ty::BODY)
                 .key("receivers-address")
-                .label(t("receivers.address"))
+                .label(name)
                 .single_line()
                 .w_full()
                 .color(p.text)
-                .placeholder("mimvox://", p.text_faint)
+                .placeholder(hint, p.text_faint)
                 .caret(p.accent, p.accent.alpha(0.35))
                 .on_edit(|s: &mut AppState| &mut s.receivers.address)
                 .on_submit(|s: &mut AppState, _| add(s)),
@@ -485,9 +878,9 @@ fn framed(p: Palette, key: String) -> El {
 fn computer_row(s: &AppState, p: Palette, r: &Receiver) -> El {
     let Look { tone, said, what } = look_of(s, r);
     let id = &r.id;
-    let facts = [device(r), made(r)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let facts = [device(r), made(&r.work), speed(&r.work)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let line = |said: String| text(said).font(ty::CAPTION).color(p.text_dim).wrap();
-    let name = text(r.name.clone()).key(format!("receiver-name-{id}")).font(ty::LABEL).color(p.text);
+    let name = text(called(r)).key(format!("receiver-name-{id}")).font(ty::LABEL).color(p.text);
     let info = col()
         .grow(1.0)
         .min_w(0.0)
@@ -496,7 +889,9 @@ fn computer_row(s: &AppState, p: Palette, r: &Receiver) -> El {
             row().w_full().gap(8.0).center_y().child(name.min_w(0.0).shrink().truncate()).child(badge(p, &said, tone)),
         )
         .children((!facts.is_empty()).then(|| line(facts)))
-        .children(what.map(line));
+        .children(what.map(line))
+        .child(trained_voices(s, p, r))
+        .children(converts_here(r).map(line));
     let mut actions = row().key(format!("receiver-actions-{id}")).gap(8.0).center_y().instant_changes();
     if s.receivers.confirm_remove.as_ref() == Some(id) {
         let gone = id.clone();
@@ -518,8 +913,8 @@ fn computer_row(s: &AppState, p: Palette, r: &Receiver) -> El {
             );
     } else {
         let (turned, asked, on) = (id.clone(), id.clone(), r.on);
-        let label = tf("receivers.switch", &[("name", &r.name)]);
-        let bin = tf("receivers.remove", &[("name", &r.name)]);
+        let label = tf("receivers.switch", &[("name", &called(r))]);
+        let bin = tf("receivers.remove", &[("name", &called(r))]);
         actions = actions
             .child(switch(
                 p,
@@ -536,6 +931,34 @@ fn computer_row(s: &AppState, p: Palette, r: &Receiver) -> El {
     framed(p, format!("receiver-{id}")).child(info).child(actions)
 }
 
+/// Why this computer applies the voice to what is made there.
+fn converts_here(r: &Receiver) -> Option<String> {
+    if !(r.on && r.connected) {
+        return None;
+    }
+    match r.converting.as_deref()? {
+        "no_accent" => Some(tf("receivers.accent_here", &[("part", &t("components.native_accent.name"))])),
+        "memory" => Some(t("receivers.voice_memory")),
+        "failed" => Some(t("receivers.voice_failed")),
+        _ if !r.trained_voices => None,
+        "sending" => Some(t("receivers.voice_sending")),
+        "missing" => Some(tf("receivers.trained_voices_missing", &[("part", &t("components.training.name"))])),
+        "old" => Some(t("receivers.trained_voices_old")),
+        _ => None,
+    }
+}
+
+fn trained_voices(s: &AppState, p: Palette, r: &Receiver) -> El {
+    let (id, on) = (r.id.clone(), r.trained_voices);
+    let label = t("receivers.trained_voices");
+    kit::checkbox_if(&p, on, ready(s) && licensed(s), &label, move |s| set_trained_voices(s, &id, !on))
+        .key(format!("receiver-trained-{}", r.id))
+        .gap(8.0)
+        .mt(6.0)
+        .items_center()
+        .help(tf("receivers.trained_voices_help", &[("part", &t("components.training.name"))]))
+}
+
 fn card_row(s: &AppState, p: Palette, card: &OtherCard) -> El {
     let used = s.receivers.list.receivers.iter().find(|r| r.address == card.address);
     let on = used.is_some_and(|r| r.on);
@@ -543,7 +966,12 @@ fn card_row(s: &AppState, p: Palette, card: &OtherCard) -> El {
         Some(_) if !r.connected => t("receivers.card_failed"),
         _ => look_of(s, r).said,
     });
-    let facts = [Some(card.name.clone()).filter(|n| !n.is_empty()), state, used.and_then(made)];
+    let facts = [
+        Some(card.name.clone()).filter(|n| !n.is_empty()),
+        state,
+        used.and_then(|r| made(&r.work)),
+        used.and_then(|r| speed(&r.work)),
+    ];
     let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let address = card.address.clone();
     let info = col()
@@ -563,22 +991,29 @@ fn card_row(s: &AppState, p: Palette, card: &OtherCard) -> El {
 }
 
 fn demo(s: &mut AppState) {
-    let other = |id: &str, name: &str, device: &str, speech_s: f32| Receiver {
+    let other = |id: &str, name: &str, device: &str, made_s: f32, speed: f32| Receiver {
         id: id.into(),
         address: format!("mimvox://{id}:7862"),
         name: name.into(),
         on: true,
+        trained_voices: true,
         connected: true,
         device: Some(device.into()),
         models: vec![ReceiverModel { id: "omnivoice".into(), status: "ready".into() }],
         busy: true,
-        speech_s,
+        work: Work { doing: Some("speech".into()), made_s, speed: Some(speed) },
         ..Default::default()
     };
     s.receivers.list.receivers = vec![
-        other("192.168.1.31", "Study", "NVIDIA GeForce RTX 3060", 1484.0),
-        other("192.168.1.32", "Workshop", "AMD Radeon RX 9070 XT", 2210.0),
+        other("192.168.1.31", "Study", "NVIDIA GeForce RTX 3060", 1484.0, 2.13),
+        other("192.168.1.32", "Workshop", "AMD Radeon RX 9070 XT", 2210.0, 3.06),
     ];
+    s.receivers.list.here = Work { doing: Some("voice".into()), made_s: 312.0, speed: Some(0.84) };
+}
+
+fn scene_empty_code(s: &mut AppState) {
+    scene_empty(s);
+    super::receiver::demo_code(s);
 }
 
 fn scene_empty(s: &mut AppState) {
@@ -589,7 +1024,14 @@ fn scene_empty(s: &mut AppState) {
 fn scene_two(s: &mut AppState) {
     scene_empty(s);
     demo(s);
-    s.receivers.list.receivers[1].busy = false;
+    let idle = &mut s.receivers.list.receivers[1];
+    (idle.busy, idle.work.doing, idle.work.speed) = (false, Some("waiting".into()), None);
+}
+
+fn scene_trained_voices(s: &mut AppState) {
+    scene_two(s);
+    s.receivers.list.receivers[0].converting = Some("ready".into());
+    s.receivers.list.receivers[1].converting = Some("no_accent".into());
 }
 
 fn scene_working(s: &mut AppState) {
@@ -600,7 +1042,7 @@ fn scene_working(s: &mut AppState) {
 fn broken(s: &mut AppState, reason: &str) {
     scene_two(s);
     let r = &mut s.receivers.list.receivers[1];
-    (r.connected, r.device, r.speech_s, r.reason) = (false, None, 0.0, Some(reason.into()));
+    (r.connected, r.device, r.work, r.reason) = (false, None, Work::default(), Some(reason.into()));
 }
 
 fn scene_unreachable(s: &mut AppState) {
@@ -617,6 +1059,22 @@ fn scene_firewall(s: &mut AppState) {
 
 fn scene_silent(s: &mut AppState) {
     broken(s, "silent");
+}
+
+fn scene_no_way(s: &mut AppState) {
+    broken(s, "no_way");
+}
+
+fn scene_no_server(s: &mut AppState) {
+    broken(s, "no_server");
+}
+
+/// Added by its code, and never reached yet.
+fn scene_code(s: &mut AppState) {
+    broken(s, "unreachable");
+    super::receiver::demo_code(s);
+    let r = &mut s.receivers.list.receivers[1];
+    (r.address, r.name) = Default::default();
 }
 
 fn scene_not_allowed(s: &mut AppState) {
@@ -683,6 +1141,71 @@ fn scene_helped(s: &mut AppState, scene: &str) {
     s.receivers.helping = others(s).map(|r| r.id.clone()).collect();
 }
 
+/// Who made which part of the read audio, and how fast; together as much as the book says.
+fn scene_book_with(s: &mut AppState, n: usize) {
+    scene_read_by(s, n, super::book::scene_three_of_ten);
+}
+
+/// This computer has too little memory, and the one that helped is gone.
+fn scene_book_short(s: &mut AppState) {
+    scene_read_by(s, 1, super::book::scene_next_of_ten);
+    super::book::waits_for_memory(s, 180.0);
+    (s.receivers.list.here.doing, s.receivers.list.here.speed) = (Some("memory".into()), None);
+    for r in &mut s.receivers.list.receivers {
+        (r.connected, r.reason, r.busy) = (false, Some("unreachable".into()), false);
+        (r.work.doing, r.work.speed) = (None, None);
+    }
+    s.receivers.crew.clear();
+    settle(s, Instant::now());
+}
+
+fn scene_read_by(s: &mut AppState, n: usize, book: fn(&mut AppState)) {
+    book(s);
+    licence::demo(s, true, true);
+    demo(s);
+    let book = s.book.licensed_demo();
+    let kind = s.receivers.list.receivers[0].clone();
+    let list = &mut s.receivers.list.receivers;
+    for (i, name) in ["Attic", "Olena's laptop", "Living room", "Office"].into_iter().enumerate() {
+        list.push(Receiver { id: format!("192.168.1.{}", 40 + i), name: name.into(), ..kind.clone() });
+    }
+    list.truncate(n);
+    let parts: &[(&str, f32, f32)] = match n {
+        1 => &[("speech", 0.3, 1.0), ("speech", 0.7, 2.4)],
+        2 => &[("voice", 0.15, 0.3), ("speech", 0.36, 1.2), ("speech", 0.49, 2.0)],
+        _ => &[
+            ("voice", 0.08, 0.4),
+            ("speech", 0.22, 0.9),
+            ("speech", 0.32, 1.1),
+            ("waiting", 0.12, 0.0),
+            ("", 0.06, 0.0),
+            ("loading", 0.0, 0.0),
+            ("speech", 0.2, 1.0),
+        ],
+    };
+    let (audio, all) = book;
+    let sum: f32 = parts.iter().map(|part| part.2).sum();
+    let work = |(doing, part, speed): (&str, f32, f32)| Work {
+        doing: Some(doing.to_owned()).filter(|doing| !doing.is_empty()),
+        made_s: audio * part,
+        speed: (speed > 0.0).then_some(speed / sum * all),
+    };
+    s.receivers.list.here = work(parts[0]);
+    for (r, part) in s.receivers.list.receivers.iter_mut().zip(&parts[1..]) {
+        (r.work, r.busy) = (work(*part), !["", "waiting"].contains(&part.0));
+        if part.0.is_empty() {
+            (r.connected, r.reason) = (false, Some("unreachable".into()));
+        }
+    }
+    s.receivers.helping = others(s).filter(|r| r.connected).map(|r| r.id.clone()).collect();
+    settle(s, Instant::now());
+}
+
+fn scene_book_open(s: &mut AppState) {
+    scene_book_with(s, 6);
+    s.receivers.crew_open = true;
+}
+
 pub(in crate::ui) fn scene_queue(s: &mut AppState) {
     scene_helped(s, "queue_mixed");
 }
@@ -697,12 +1220,17 @@ pub(in crate::ui) fn scene_queue_books(s: &mut AppState) {
 pub fn scenes() -> &'static [super::Scene] {
     &[
         ("receivers_empty", scene_empty),
+        ("receivers_empty_code", scene_empty_code),
         ("receivers_two", scene_two),
+        ("receivers_trained_voices", scene_trained_voices),
         ("receivers_working", scene_working),
         ("receivers_unreachable", scene_unreachable),
         ("receivers_closed", scene_closed),
         ("receivers_firewall", scene_firewall),
         ("receivers_silent", scene_silent),
+        ("receivers_no_way", scene_no_way),
+        ("receivers_no_server", scene_no_server),
+        ("receivers_code", scene_code),
         ("receivers_not_allowed", scene_not_allowed),
         ("receivers_wrong_code", scene_wrong_code),
         ("receivers_other_version", scene_other_version),
@@ -715,6 +1243,12 @@ pub fn scenes() -> &'static [super::Scene] {
         ("receivers_switched_off", scene_switched_off),
         ("receivers_speak", |s| scene_helped(s, "speak_generating")),
         ("receivers_book", |s| scene_helped(s, "book_generating")),
+        ("receivers_book_one", |s| scene_book_with(s, 1)),
+        ("receivers_book_two", |s| scene_book_with(s, 2)),
+        ("receivers_book_short", scene_book_short),
+        ("receivers_book_next", |s| scene_read_by(s, 1, super::book::scene_next_of_ten)),
+        ("receivers_book_six", |s| scene_book_with(s, 6)),
+        ("receivers_book_open", scene_book_open),
         ("receivers_queue", scene_queue),
         ("receivers_queue_books", scene_queue_books),
         ("receivers_queue_edits", scene_queue_edits),
@@ -756,6 +1290,24 @@ mod tests {
         s.shell.asked = Some(Vec::new());
         licence::demo(&mut s, true, true);
         s
+    }
+
+    #[test]
+    fn what_was_read_before_is_not_in_the_figures_of_a_reading() {
+        let texts = |scene: fn(&mut AppState)| {
+            let mut s = AppState::default();
+            scene(&mut s);
+            let b = s.book.project.as_ref().unwrap().now();
+            let earlier = pieces(&s, Palette::new(), b.totals.audio_s).unwrap().iter().any(|p| p.2.contains("earlier"));
+            (crate::ui::language_tests::texts(s), earlier)
+        };
+        let (said, earlier) = texts(|s| scene_read_by(s, 1, crate::ui::book::scene_next_of_ten));
+        for shown in ["Chapter 1 of 1 · 33%", "1 of 10", "1,900", "~17 min"] {
+            assert!(said.iter().any(|text| text.replace('\u{a0}', " ") == shown), "{shown}: {said:?}");
+        }
+        assert!(!earlier);
+        let (said, _) = texts(|s| scene_read_by(s, 1, crate::ui::book::scene_three_of_ten));
+        assert!(said.iter().any(|text| text.starts_with("Chapter 3 of 3")), "{said:?}");
     }
 
     fn list(s: &AppState) -> Value {
@@ -802,18 +1354,50 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "receivers")]
+    fn a_code_alone_is_taken_only_when_it_finds_its_computer() {
+        let mut s = running();
+        let code = "01234-56789-abcde-fghjk-mnpqrs";
+        for (enough, line, said) in [
+            (false, code, Some("receivers.not_address")),
+            (false, &code[3..], Some("receivers.not_address")),
+            (true, &code[3..], Some("receivers.bad_code_alone")),
+            (true, "my-computer", Some("receivers.not_code_or_address")),
+            (true, code, None),
+        ] {
+            assert_eq!(wrong(line, enough).map(|said| said.get()), said.map(t), "{line}");
+        }
+        s.receivers.address = TextEdit::new(code);
+        add(&mut s);
+        assert_eq!(s.receivers.error.as_ref().unwrap().1.get(), t("receivers.not_address"));
+        super::super::receiver::demo_code(&mut s);
+        add(&mut s);
+        assert_eq!(s.shell.asked, Some(vec![("receivers.add".into(), json!({ "address": code }))]));
+    }
+
+    #[test]
     fn each_reason_says_what_to_do() {
         let mut s = running();
         let mut seen = BTreeSet::new();
-        for (reason, names) in
-            [("unreachable", ""), ("closed", ""), ("firewall", "7862"), ("silent", "7862"), ("not_allowed", "")]
-        {
+        for (reason, names) in [
+            ("unreachable", ""),
+            ("closed", ""),
+            ("firewall", "7862"),
+            ("silent", "7862"),
+            ("no_way", "7862"),
+            ("no_server", ""),
+            ("not_allowed", ""),
+        ] {
             broken(&mut s, reason);
             let look = look_of(&s, &s.receivers.list.receivers[1]);
             let what = look.what.unwrap();
             assert!(what.contains(names) && !what.contains('{'), "{reason}: {what}");
             assert!(seen.insert(what), "{reason} says what another does");
         }
+        scene_code(&mut s);
+        let r = &s.receivers.list.receivers[1];
+        assert!(seen.insert(look_of(&s, r).what.unwrap()), "a wrong code is a reason of its own");
+        assert_eq!(called(r), t("receiver.other_computer"));
     }
 
     #[test]
@@ -827,6 +1411,26 @@ mod tests {
         assert_eq!(s.shell.toasts.len(), 1);
         on_engine(&mut s, &EngineMsg::Response { id: 2, result: Ok(before) });
         assert!(s.receivers.list.receivers[0].on);
+    }
+
+    #[test]
+    fn trained_voices_go_to_a_computer_until_it_is_turned_off() {
+        let mut s = running();
+        let other = json!({ "id": "a", "address": "mimvox://192.168.1.31:7862", "on": true, "trained_voices": true });
+        s.receivers.list = serde_json::from_value(json!({ "receivers": [other] })).unwrap();
+        assert!(s.receivers.list.receivers[0].trained_voices);
+        let r =
+            Receiver { connected: true, converting: Some("missing".into()), ..s.receivers.list.receivers[0].clone() };
+        assert!(converts_here(&r).is_some());
+        for (why, always) in [("no_accent", true), ("memory", true), ("failed", true), ("sending", false)] {
+            let r = Receiver { converting: Some(why.into()), ..r.clone() };
+            assert!(converts_here(&r).is_some(), "{why}");
+            assert_eq!(converts_here(&Receiver { trained_voices: false, ..r }).is_some(), always, "{why}");
+        }
+        assert_eq!(converts_here(&Receiver { trained_voices: false, ..r }), None);
+        set_trained_voices(&mut s, "a", false);
+        assert!(!s.receivers.list.receivers[0].trained_voices);
+        assert_eq!(s.shell.asked, Some(vec![("receivers.set".into(), json!({ "id": "a", "trained_voices": false }))]));
     }
 
     #[test]
@@ -1008,7 +1612,7 @@ mod tests {
             s.shell.asked = Some(Vec::new());
             on_engine(&mut s, &EngineMsg::Ready(Box::default()));
             assert_eq!(s.shell.asked.as_ref().unwrap().len(), usize::from(offered(&s)));
-            assert_eq!(summary(&s) == t("receivers.needs_licence"), licence::number(&s).is_none());
+            assert_eq!(summary(&s).is_empty(), licence::number(&s).is_none());
             let added = others(&s).next().is_some();
             let said = shown(s);
             assert_eq!(said.contains(&t("receivers.offer")) && said.contains(&t(button)), cfg!(feature = "receivers"));

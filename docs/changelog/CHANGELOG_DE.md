@@ -150,11 +150,13 @@
   Männerstimme für die Frauen zeigt eine Warnung.
 * **Andere Computer können helfen:** Mimvox auf einem anderen Computer oder eine zweite Grafikkarte in diesem kann
   Sprache für diesen Computer erzeugen, sodass ein Buch, eine Vertonung oder ein langer Text auf mehreren zugleich
-  entsteht. Schalten Sie auf dem anderen Computer **Einem anderen Mimvox helfen** ein und fügen Sie die angezeigte
-  Adresse hier unter **Einstellungen** > **Andere Computer** ein. Die Texte und der Stimmclip gehen über eine
-  verschlüsselte Verbindung dorthin. Fällt der andere Computer weg, geht die Arbeit hier weiter. Beide Computer sagen,
-  wenn eine Firewall im Weg sein kann. Für andere Computer braucht dieser die kommerzielle Lizenz: Eine reicht für
-  beliebig viele, und die helfenden Computer brauchen keine. Eine zweite Grafikkarte braucht keine Lizenz.
+  entsteht. Drücken Sie auf dem anderen Computer unter **Einstellungen** > **Helfer-Computer** auf **In den Helfermodus
+  wechseln** und fügen Sie die angezeigte Adresse hier an derselben Stelle ein. Die Texte und der Stimmclip gehen über
+  eine verschlüsselte Verbindung dorthin. Mit dem Modul **Stimmtraining** gibt er der Sprache auch den Klang einer
+  trainierten Stimme; diese wird dann ebenfalls dorthin gesendet, ohne ihre Aufnahmen, sofern Sie das nicht ausschalten.
+  Fällt der andere Computer weg, geht die Arbeit hier weiter. Beide Computer sagen, wenn eine Firewall im Weg sein kann.
+  Aus den meisten anderen Netzwerken genügt der Code. Für andere Computer braucht dieser die kommerzielle Lizenz: Eine
+  reicht für beliebig viele, und die helfenden Computer brauchen keine. Eine zweite Grafikkarte braucht keine Lizenz.
 * **Hilfe von einem Computer ohne Bildschirm:** `mimvox-server receive` macht dasselbe auf einem Server, ebenso das
   Docker-Image.
 * **Ein nicht gestartetes Modell gilt nicht mehr als nicht installiert:** wenn OmniVoice installiert war, sich aber
@@ -173,6 +175,9 @@
   nachdem Mimvox die Sprecher in einem Buch gefunden hatte und die Sprachmodelle wieder geladen wurden, ließ die
   Sprachausgabe bis zum Neustart von Mimvox stehen. Die Modelle werden jetzt fertig geladen, und Pausieren und Abbrechen
   wirken sofort.
+* **Ein abgebrochenes Buch wird neu gezählt:** Nach **Abbrechen** zählte der gelöschte Ton unfertiger Kapitel beim
+  erneuten Lesen des Buchs weiter mit, sodass die Länge und die Restzeit zu lang angezeigt wurden. Jetzt zählt nur der
+  Ton, der wirklich da ist.
 * **Später gelesene Kapitel bleiben in der Reihenfolge des Buchs:** wurde ein Buch begonnen, während einige Kapitel
   nicht markiert waren, und wurden diese später gelesen, konnte das M4B die Kapitel in falscher Reihenfolge haben, und
   ein späteres Kapitel konnte die Datei eines anderen mit gleichem Titel ersetzen. Die Datei eines Kapitels trägt jetzt
@@ -234,6 +239,11 @@
   Stimmen. Seit 0.9.0 war das in der App nicht erreichbar, und jedes Kapitel musste einzeln neu gelesen werden. Beim
   erneuten Lesen gehen Kapitel nicht mehr verloren, wenn eine Stimme des Buchs gelöscht wurde oder nicht verwendet
   werden darf: Mimvox prüft das jetzt zuerst und behält die alten Dateien.
+* **Ein helfender Computer sagt, was er tut:** Sein Fenster zeigt, wie viel Sprache er für den anderen Computer erzeugt
+  hat und wie schnell, und sagt, wann er das Stimmmodell vorbereitet oder auf den nächsten Teil wartet.
+* **Ein Buch liest nur die markierten Kapitel:** Heben Sie bei einem pausierten Buch die Markierung von Kapiteln auf,
+  und es geht ohne sie weiter; Fortschritt, Länge und verbleibende Zeit gelten für die markierten. Beim Lesen zeigt die
+  Buchansicht, was jeder Computer tut, wie viel Sprache er erzeugt hat und wie schnell er ist.
 
 ## 0.13.3
 

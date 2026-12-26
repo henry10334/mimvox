@@ -122,11 +122,13 @@
 * **Mužský nebo ženský hlas se vybírá v Generovat:** v Knize se tlačítko **Generovat** u role nově ptá na **Auto**,
   **Muž** nebo **Žena**; přepínač před hlasem zmizel. Ženský hlas pro muže nebo mužský pro ženy ukáže varování.
 * **Další počítače mohou pomáhat:** Mimvox na jiném počítači nebo druhá grafická karta v tomto může vytvářet řeč pro
-  tento počítač, takže kniha, dabing nebo dlouhý text vzniká na několika najednou. Na druhém počítači zapněte **Pomáhat
-  jinému Mimvoxu** a zobrazenou adresu vložte tady, v **Nastavení** > **Další počítače**. Texty a hlasová ukázka tam
-  jdou šifrovaným spojením. Když druhý počítač zmizí, práce pokračuje tady. Oba počítače řeknou, když může překážet
-  firewall. Pomoc dalších počítačů vyžaduje na tomto počítači komerční licenci: jedna stačí pro libovolný počet a
-  počítače, které pomáhají, žádnou nepotřebují. Druhá grafická karta licenci nepotřebuje.
+  tento počítač, takže kniha, dabing nebo dlouhý text vzniká na několika najednou. Na druhém počítači stiskněte **Přejít
+  do režimu pomocníka** v **Nastavení** > **Pomocné počítače** a zobrazenou adresu vložte na stejné místo tady. Texty a
+  hlasová ukázka tam jdou šifrovaným spojením. S částí **Trénink hlasu** dává řeči i zvuk natrénovaného hlasu; ten se
+  tam pak posílá také, bez nahrávek, pokud to nevypnete. Když druhý počítač zmizí, práce pokračuje tady. Oba počítače
+  řeknou, když může překážet firewall. Z většiny jiných sítí stačí jen kód. Pomoc dalších počítačů vyžaduje na tomto
+  počítači komerční licenci: jedna stačí pro libovolný počet a počítače, které pomáhají, žádnou nepotřebují. Druhá
+  grafická karta licenci nepotřebuje.
 * **Pomoc od počítače bez obrazovky:** `mimvox-server receive` dělá totéž na serveru, stejně jako obraz pro Docker.
 * **Model, který se nespustil, už není označen jako nenainstalovaný:** když byl OmniVoice nainstalovaný, ale nenačetl
   se, Mimvox tvrdil, že nainstalovaný není. Nyní říká, že se model nespustil.
@@ -143,6 +145,8 @@
 * **Řeč pokračuje i po pozastavení nebo zrušení hned po hledání:** **Pozastavit** nebo **Zrušit** těsně poté, co Mimvox
   zjistil, kdo v knize mluví, a hlasové modely se znovu načítaly, zastavilo řeč až do restartu Mimvoxu. Modely se teď
   načtou do konce a pozastavení i zrušení platí hned.
+* **Zrušená kniha se počítá znovu:** po stisku **Zrušit** se smazaný zvuk nedokončených kapitol při novém čtení knihy
+  dál počítal, takže její délka i zbývající čas byly příliš dlouhé. Teď se počítá jen zvuk, který opravdu existuje.
 * **Kapitoly přečtené později drží pořadí knihy:** když se kniha začala číst s některými kapitolami nezaškrtnutými a ty
   se přečetly později, mohl mít M4B kapitoly ve špatném pořadí a pozdější kapitola mohla nahradit soubor jiné kapitoly
   se stejným názvem. Soubor kapitoly má teď od začátku její číslo v knize: kniha z kapitol 3 a 5 má soubory 03 a 05.
@@ -195,6 +199,11 @@
   kapitol** přečte už přečtené kapitoly znovu hlasy, které jsou vybrané teď. Od verze 0.9.0 se k tomu v aplikaci nedalo
   dostat a každou kapitolu bylo nutné číst znovu zvlášť. Nové přečtení už nepřipraví o kapitoly, když byl hlas knihy
   smazán nebo se nesmí použít: Mimvox to teď ověří předem a staré soubory ponechá.
+* **Počítač, který pomáhá, říká, co dělá:** jeho okno ukazuje, kolik řeči pro druhý počítač vytvořil a jak rychle, a
+  říká, kdy připravuje hlasový model nebo čeká na další část.
+* **Kniha čte jen zaškrtnuté kapitoly:** zrušte zaškrtnutí kapitol u pozastavené knihy a čtení pokračuje bez nich;
+  průběh, délka a zbývající čas platí pro zaškrtnuté. Při čtení obrazovka knihy ukazuje, co dělá každý počítač, kolik
+  řeči vytvořil a jak rychle.
 
 ## 0.13.3
 

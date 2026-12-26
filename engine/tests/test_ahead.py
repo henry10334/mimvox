@@ -1,6 +1,7 @@
 """Books, dubs and Speak with several blocks of speech made at once."""
 
 import asyncio
+import contextlib
 import dataclasses
 import itertools
 import json
@@ -15,9 +16,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from mimvox_engine import accent, ahead, aio, book, config, lanes, normox, tts, watermark, zsvc
+from mimvox_engine import accent, ahead, aio, book, config, lanes, normox, rvc, tts, watermark, zsvc
 from mimvox_engine.redub import render
 from mimvox_engine.registry import EngineError
+from mimvox_engine.speeds import Speeds
 from test_book import Backend, Ctx, make, pause, picks_of, run, spoken_numbers, voice
 
 
@@ -193,7 +195,7 @@ class FakeLanes:
         for tell in list(lanes.LANES.listeners):
             tell()
 
-    async def synthesize(self, backend, text, lang, reference, params, turn=None):
+    async def synthesize(self, backend, text, lang, reference, params, turn=None, urgent=False, conversion=None):
         name = block_of(params.out_path)
         self.asked.append(name)
         self.turns.append((turn, turn is not None and turn.locked()))
@@ -227,6 +229,7 @@ def clock(monkeypatch):
 
     clock = Clock()
     monkeypatch.setattr(aio, "run_io", at_once)
+    monkeypatch.setattr(lanes.LANES.host, "alone", {})  # measured by the tests before
     monkeypatch.setattr("mimvox_engine.watermark.mark", mark)
     for module in (book, tts):
         now = types.SimpleNamespace(**{**vars(time), "time": lambda: 1e9 + clock.now})
@@ -409,6 +412,39 @@ def test_a_book_waits_for_memory_and_goes_on_from_the_last_segment(data, monkeyp
     assert sum(d.get("stage") == "memory" for e, d in ctx.events if e == "book.progress") == 3
 
 
+def test_a_book_that_waits_for_memory_goes_on_at_once_with_a_receiver(data, monkeypatch, clock):
+    class Other(lanes.Lane):
+        def usable(self, _backend):
+            return True
+
+        def on_card(self, _backend):
+            return True
+
+    def told_and_seconds(at):
+        fake, failed = FakeLanes(monkeypatch, 1), []
+        monkeypatch.setattr(lanes.LANES, "receivers", [])
+
+        def fail(name):
+            if fake.n > 1 or name != "c0_s2":
+                return None
+            failed.append(name)
+            return EngineError("no_memory", "too little")
+
+        def come(_task):
+            lanes.LANES.receivers.append(Other())
+            fake.connect(1)
+
+        fake.fail = fail
+        bid = long_book(data)
+        ctx, seconds = read(data, bid, clock, Say(), [(at, come)])
+        assert ctx.names("book.done", "book.paused", "book.error") == ["book.done"]
+        return len(failed), [d.get("stage") for e, d in ctx.events if e == "book.progress"], seconds
+
+    failed, stages, soon = told_and_seconds(110.0)  # in the third wait, of 180 s
+    assert failed == 3 and stages.count("memory") == 3
+    assert soon < 180
+
+
 def test_waiting_blocks_are_bounded_while_the_first_one_is_slow(data, monkeypatch, clock):
     first = [500.0]
     fake = FakeLanes(monkeypatch, 5, lambda: first.pop() if first else 1.0)
@@ -445,12 +481,19 @@ def test_the_time_left_follows_the_receivers(data, monkeypatch, clock):
     assert all(0.8 < left / really < 1.25 for left, really in together + alone)
 
 
+def made_audio(data, bid):
+    return book.summary(data, *book._load(data, bid))["audio_s"]
+
+
 def test_the_time_left_counts_the_words_that_are_spoken():
     book_ = {"chapters": [{"chars": 100}, {"chars": 100}]}
-    half = {"status": "partial", "chars_done": 150, "chars_spoken": 300}
-    state = {"chapters": [half, {}], "elapsed_s": 30.0}
+    half = {"status": "partial", "chars_done": 150, "chars_spoken": 300, "elapsed_s": 30.0}
+    state = {"chapters": [half, {}]}
     assert book._totals(book_, state)["eta_s"] == 90.0
-    assert book._totals(book_, {**state, "pace": {"chars": 150, "s": 30.0}})["eta_s"] == 90.0
+    speeds = {"total": 2.0, "ready_s": 10.0, "convert_s": 3.0}
+    reading = {"chapters": [{**half, "audio_s": 30.0}, {}], "status": "running", "speeds": speeds}
+    assert book._totals(book_, reading)["eta_s"] == (90 - 10) / 2 + 3
+    assert book._totals(book_, {**reading, "status": "paused"})["eta_s"] == 45.0
 
 
 def test_speak_plays_in_order_and_starts_no_later(data, monkeypatch, clock):
@@ -592,6 +635,19 @@ def test_a_book_through_the_real_lanes(data, clock, real_lanes):
         assert ctx.names("book.done", "book.paused", "book.error") == ["book.done"]
         assert sound(data, bid) == expected
         assert single / seconds > faster * 0.97, receivers
+
+
+def test_a_book_tells_its_speed_of_now_and_who_made_it(data, clock, real_lanes, monkeypatch):
+    where, complete = real_lanes(Receiver(0.025), Receiver(0.05)), book._complete
+    bid = long_book(data, chapters=8, paragraphs=12)
+    made = []
+    monkeypatch.setattr(book, "_complete", lambda *args: made.append(dict(where.made)) or complete(*args))
+    ctx, seconds = read(data, bid, clock, Host())
+    told = [d for e, d in ctx.events if e == "book.progress" and d["speed"]]
+    audio = made_audio(data, bid)
+    assert told[-1]["speed"] == pytest.approx(audio / seconds, rel=0.25)
+    assert "here" in made[0] and len(made[0]) > 1
+    assert sum(made[0].values()) == pytest.approx(audio, abs=0.5)
 
 
 def test_a_pause_with_the_real_lanes_and_one_receiver_less_after_it(data, clock, real_lanes):
@@ -768,3 +824,253 @@ def test_a_helper_reads_the_numbers_of_a_dub_as_words(
     real_lanes(helper)
     one(host)
     check_heard(host, helper, alone.heard, stays=blocks > 3)
+
+
+class SharedCard(Host):
+    """The voice model of a host, with a converter that is half as fast beside it. ``made``: its own speech, in s."""
+
+    def __init__(self, work, convert):
+        super().__init__()
+        self.work, self.pace = work, convert
+        self.busy, self.made, self.converted = False, 0.0, 0.0
+        self.turn = None
+
+    async def synthesize(self, seg, lang, ref, p):
+        begun, self.busy = asyncio.get_running_loop().time(), True
+        try:
+            await asyncio.sleep((len(seg) + lanes.FIXED_CHARS) * self.work)
+            return await Say.synthesize(self, seg, lang, ref, p)
+        finally:
+            self.busy = False
+            self.made += asyncio.get_running_loop().time() - begun
+
+    async def convert(self, src, dst, *_args, **_kwargs):
+        left = self.pace * sf.info(src).duration
+        self.converted += left
+        while left > 0:
+            await asyncio.sleep(0.1)
+            left -= 0.05 if self.busy else 0.1
+        sf.write(dst, *sf.read(src))
+
+
+def speak_with(data, clock, host, texts):
+    ctx, choice = Ctx(), accent.Choice("own")
+    segs = [tts.Segment(text, 100) for text in texts]
+    args = (ctx, "job", data, host, "en", "ref.wav", segs, 0.8, "best", "", "", 0.0, host, 1.0, "wav", choice)
+    took = play(clock, lambda: tts._generate(*args))
+    return sf.read(next(d for e, d in ctx.events if e == "tts.done")["path"])[0].tobytes(), took
+
+
+def dub_with(tmp_path, clock, host, texts):
+    segs = [{"start": 0.5 * i, "end": 0.5 * i + 0.4, "text": text} for i, text in enumerate(texts)]
+    out = []
+
+    async def body():
+        args = ("ref.wav", 0.8, "best", host, "", "", 0.0, tmp_path, lambda *_, **__: None, 1.0)
+        out.append(await render.respeak(segs, 60.0, *args, "en", timing="natural", backend=host))
+
+    took = play(clock, body)
+    return out[0][0].tobytes(), took
+
+
+@pytest.mark.parametrize("what", ["book", "speak", "dub"])
+def test_a_host_that_cannot_keep_up_with_converting_leaves_the_speech_to_the_receiver(
+    data, monkeypatch, clock, real_lanes, what
+):
+    monkeypatch.setattr(render, "_trim_clip", lambda y, _sr: y)
+    texts = [f"Sentence number {i} is read aloud. " * (2 + i % 5) for i in range(40)]
+
+    def one(host):
+        if what == "speak":
+            return speak_with(data, clock, host, texts)
+        if what == "dub":
+            return dub_with(data.tmp, clock, host, texts)
+        bid = long_book(data, chapters=6, paragraphs=10)
+        _, took = read(data, bid, clock, host, worker=host)
+        return sound(data, bid), took
+
+    real_lanes()
+    expected, _ = one(SharedCard(0.02, 20))
+    host = SharedCard(0.06, 20)
+    real_lanes(Receiver(0.01))
+    got, took = one(host)
+    assert got == expected
+    assert host.made < 0.05 * took
+    assert took < 1.08 * host.converted
+
+
+@pytest.mark.parametrize("convert", [0.5, 2.0])
+def test_a_host_that_keeps_up_with_converting_goes_on_speaking(data, clock, real_lanes, convert):
+    host = SharedCard(0.05, convert)
+    real_lanes(Receiver(0.05))
+    bid = long_book(data, chapters=8, paragraphs=12)
+    _, took = read(data, bid, clock, host, worker=host)
+    assert host.made > 0.8 * took
+
+
+def test_a_host_speaks_again_once_the_receiver_is_gone(data, clock, real_lanes):
+    real_lanes()
+    alone = SharedCard(0.02, 20)
+    bid = long_book(data)
+    read(data, bid, clock, alone, worker=alone)
+    host = SharedCard(0.02, 20)
+    real_lanes(Helper(0.01, blocks=10))
+    helped = long_book(data)
+    read(data, helped, clock, host, worker=host)
+    assert sound(data, helped) == sound(data, bid)
+    assert host.made > 0
+
+
+def turned(where, receivers, on):
+    def turn(_task):
+        for receiver in receivers:
+            receiver.connected = on
+        where.changed()
+
+    return turn
+
+
+def told(monkeypatch, clock):
+    """What the book tells: when, the time left, the speed, and those of the computers."""
+    out = []
+
+    def emit(_self, event, d, job=None):
+        if event == "book.progress":
+            where = book.LANES
+            rows = [where.speed(lane) or 0.0 for lane in (where.host, *where.receivers)]
+            out.append((clock.now, d["eta_s"], d["speed"], rows))
+
+    monkeypatch.setattr(Ctx, "emit", emit)
+    return out
+
+
+def errors(seen, since, end, parts=(0, 5, 20)):
+    """By how much the time left was wrong at ``since`` and so many parts after it."""
+    after = [(at, eta) for at, eta, _, _ in seen if at >= since]
+    assert after[0][0] - since < 0.2
+    return [round(after[n][1] / (end - after[n][0]) - 1, 3) for n in parts]
+
+
+@pytest.fixture
+def three(real_lanes):
+    a, b = Receiver(0.05 / 3), Receiver(0.05 / 2)
+    a.label, b.label = "a", "b"
+    return real_lanes(a, b), a, b
+
+
+def test_the_book_is_as_fast_as_the_computers_that_work_on_it(data, clock, three, monkeypatch):
+    where, a, b = three
+    size = {"chapters": 24, "paragraphs": 20}
+    seen, begun = told(monkeypatch, clock), clock.now
+    bid = long_book(data, **size)
+    _, whole = read(data, bid, clock, Host())
+    speeds = [(speed, rows) for at, _, speed, rows in seen if at - begun > 0.3 * whole]
+    assert all(speed == pytest.approx(sum(rows), abs=0.02) for speed, rows in speeds)
+    here, of_a, of_b = (sum(rows[i] for _, rows in speeds) / len(speeds) for i in range(3))
+    assert of_a / here == pytest.approx(3, rel=0.15) and of_b / here == pytest.approx(2, rel=0.15)
+    assert here + of_a + of_b == pytest.approx(made_audio(data, bid) / whole, rel=0.05)
+
+    seen.clear()
+    begun = clock.now
+    back = begun + whole
+    at = [(whole / 2, turned(where, [a, b], False)), (whole, turned(where, [a], True))]
+    _, seconds = read(data, long_book(data, **size), clock, Host(), at)
+    off = errors(seen, back, begun + seconds)
+    assert abs(off[0]) < 0.2 and abs(off[1]) < 0.1
+
+    seen.clear()
+    a.connected = b.connected = True
+    begun = clock.now
+    _, seconds = read(data, long_book(data, **size), clock, Host(), at[:1])
+    off = errors(seen, begun + whole / 2, begun + seconds)
+    assert abs(off[0]) < 0.2 and abs(off[1]) < 0.1
+
+
+class Converts(SharedCard):
+    """``shared``: speech and converter slow each other down, else one waits for the other."""
+
+    def __init__(self, work, convert, shared=False):
+        super().__init__(work, convert)
+        self.shared, self.converting = shared, False
+        self.turn = None if shared else asyncio.Lock()
+
+    async def synthesize(self, seg, lang, ref, p):
+        self.busy, left = True, (len(seg) + lanes.FIXED_CHARS) * self.work
+        try:
+            while left > 0:
+                await asyncio.sleep(0.1)
+                left -= 0.05 if self.converting else 0.1
+        finally:
+            self.busy = False
+        return await Say.synthesize(self, seg, lang, ref, p)
+
+    async def convert(self, *args, **kwargs):
+        async with self.turn or contextlib.nullcontext():
+            self.converting = True
+            try:
+                with rvc.CONVERTING:
+                    await super().convert(*args, **kwargs)
+            finally:
+                self.converting = False
+
+
+def test_the_time_left_where_this_computer_only_converts(data, clock, three, monkeypatch):
+    seen, begun = told(monkeypatch, clock), clock.now
+    host = Converts(0.05, 12)
+    _, seconds = read(data, long_book(data, chapters=20, paragraphs=16), clock, host, zs=host)
+    off = [eta / (begun + seconds - at) - 1 for at, eta, _, _ in seen if eta and 0.1 < (at - begun) / seconds < 0.9]
+    assert len(off) > 100 and max(map(abs, off)) < 0.2
+
+
+class ConvertsItself(Receiver):
+    async def make(self, attempt):
+        made = await super().make(attempt)
+        attempt.converted = attempt.block.conversion is not None
+        return made
+
+
+@pytest.mark.parametrize(("helper", "shared"), [(Receiver, True), (Receiver, False), (ConvertsItself, True)])
+def test_the_time_left_once_a_slow_host_is_alone(data, clock, real_lanes, monkeypatch, helper, shared):
+    far = helper(0.05 / 3)
+    where = real_lanes(far)
+    seen, begun, host = told(monkeypatch, clock), clock.now, Converts(0.05, 12, shared)
+    voices = {"worker": host} if shared else {"zs": host}
+    bid = long_book(data, chapters=20, paragraphs=16)
+    _, seconds = read(data, bid, clock, host, [(600, turned(where, [far], False))], **voices)
+    parts = len([at for at, *_ in seen if at >= begun + 600])
+    off = errors(seen, begun + 600, begun + seconds, range(int(0.8 * parts)))
+    assert len(off) > 100
+    assert max(map(abs, off[:5])) < 0.2 and max(map(abs, off[5:])) < 0.1, off
+
+
+def test_a_short_break_and_a_pause_keep_the_speeds():
+    now = [0.0]
+    speeds = Speeds(None, "omnivoice fast", lambda: now[0])
+    speeds.there_are(["a"], {})
+    assert speeds.total() is None
+    for _ in range(30):
+        speeds.used("here", 10.0, 100, 5.0, 10.0, 0.0)
+        speeds.used("a", 10.0, 100, 0.0, 10 / 3, 0.0)
+    before = speeds.adds("a"), speeds.adds("here")
+    speeds.there_are([], {})
+    assert speeds.total() == speeds.adds("here") == pytest.approx(1.0)
+    now[0] = 3.0
+    speeds.there_are(["a"], {})
+    assert (speeds.adds("a"), speeds.adds("here")) == before
+
+    again = Speeds(json.loads(json.dumps(speeds.kept())), "omnivoice fast", lambda: now[0])
+    again.there_are(["a"], {})
+    assert (again.adds("a"), again.adds("here")) == pytest.approx((3.0, 1.0))
+    other = Speeds(speeds.kept(), "omnivoice best", lambda: now[0])
+    other.there_are(["a"], {})
+    assert other.total() is None
+
+
+def test_speech_of_a_computer_that_is_gone_is_nobodys_speed():
+    speeds = Speeds(None, "omnivoice fast", lambda: 100.0)
+    speeds.there_are([], {})
+    for _ in range(10):
+        speeds.used("here", 10.0, 100, 10.0, 10.0, 0.0)
+    for _ in range(5):
+        speeds.used("a", 10.0, 100, 0.0, 10 / 3, 0.0)
+    assert speeds.adds("here") == speeds.total() == pytest.approx(1.0)

@@ -222,6 +222,25 @@ async def stop_idle(asking: WorkerClient | None, until: float | None = None) -> 
     return stopped
 
 
+def for_want_of_memory(exc: Exception) -> bool:
+    if isinstance(exc, WorkerError):
+        return exc.code in ("no_memory", "no_vram")
+    return isinstance(exc, WorkerDied) and exc.memory
+
+
+def short_of_memory(exc: BaseException | None) -> bool:
+    """Worth waiting for: not when the worker says retrying cannot help (too little RAM in all)."""
+    chain = []
+    while exc is not None:
+        chain.append(exc)
+        exc = exc.__cause__
+    if any(getattr(e, "permanent", False) for e in chain):
+        return False
+    return any(
+        isinstance(e, (MemoryError, WorkerDied)) or getattr(e, "code", None) in ("no_memory", "no_vram") for e in chain
+    )
+
+
 class WorkerClient:
     def __init__(
         self,
@@ -233,7 +252,7 @@ class WorkerClient:
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         """``first_line``: written to every new process before anything else. ``on_event``: hears the events of a worker
-        that holds no models, which is never stopped to make room for one."""
+        that holds no models, which is never stopped to make room for one and takes several requests at once."""
         if on_event is None:
             _CLIENTS.append(self)
         self.first_line = first_line
@@ -381,7 +400,7 @@ class WorkerClient:
             raise CardTaken from None  # made on the worker's task: said again in this request's language
         except asyncio.CancelledError:
             req.abandoned = True
-            if self.current is req and self.alive():
+            if req.id in self._pending and self.alive():
                 self._write({"op": "cancel", "id": req.id})
             raise
 
@@ -394,7 +413,11 @@ class WorkerClient:
         await req.done
 
     async def settled(self, timeout: float) -> bool:
-        """Until the worker answered the request it is at, a cancelled one too; False after ``timeout`` seconds."""
+        """Until the worker answered the request it is at, a cancelled one too; False after ``timeout`` seconds. Of one
+        that takes several at once: until it answered the cancelled ones."""
+        if self.on_event is not None:
+            left = {r.done for r in self._pending.values() if r.abandoned}
+            return not left or not (await asyncio.wait(left, timeout=timeout))[1]
         cur = self.current
         return cur is None or bool((await asyncio.wait({cur.done}, timeout=timeout))[0])
 
@@ -438,6 +461,10 @@ class WorkerClient:
                 if not req.msg:
                     req.done.set_result({})
                     continue
+                if self.on_event is not None:
+                    aio.spawn(self._exchange(req), name=f"{self.name}-request")
+                    continue
+                self.current = req
                 await self._exchange(req)
             except Exception as exc:
                 if not req.done.done():
@@ -449,7 +476,6 @@ class WorkerClient:
         return req.gives_way and _CARD_TAKEN[0]
 
     async def _exchange(self, req: _Request) -> None:
-        self.current = req
         self._pending[req.id] = req
         self._write({"id": req.id, **req.msg})
         if req.abandoned:  # cancelled between dequeuing and sending

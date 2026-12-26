@@ -6,7 +6,7 @@ pub(super) mod turn;
 
 use super::components::{
     Button, Tone, accent_glass, dropdown_chip, empty_state, glass_card, icon_button, icon_el, icons, popover,
-    progress_bar, section_panel, segmented, status_dot,
+    progress_bar, progress_pieces, section_panel, segmented, status_dot,
 };
 use super::licence::{self, Item, Pick};
 use super::shell::{self, EngineStatus, VoiceInfo};
@@ -1180,6 +1180,7 @@ fn resume(s: &mut AppState) {
         settings_now(s, &mut params);
     }
     places_now(s, &mut params);
+    skip_now(s, &mut params);
     let audio_s = unread_s(s);
     turn::add(s, Step::Resume, params, None, audio_s);
 }
@@ -1200,7 +1201,18 @@ fn reread(s: &mut AppState, chapters: Option<Vec<u32>>) {
     let (_, mut p) = protocol::book_reread(&id, chapters.as_deref());
     settings_now(s, &mut p);
     places_now(s, &mut p);
+    tick(s, chapters.as_deref());
+    skip_now(s, &mut p);
     turn::add(s, Step::Reread, p, None, audio_s);
+}
+
+/// The chapters of the book are ticked in the draft, so that they are read.
+fn tick(s: &mut AppState, chapters: Option<&[u32]>) {
+    let keys = s.book.book_texts.iter().enumerate();
+    let keys = keys.filter(|(at, _)| chapters.is_none_or(|only| only.contains(&(*at as u32))));
+    let keys: Vec<u64> = keys.map(|(_, b)| b.key).collect();
+    let chapters = s.book.draft.iter_mut().flat_map(|d| &mut d.chapters);
+    chapters.filter(|c| keys.contains(&c.key())).for_each(|c| c.include = true);
 }
 
 /// The chapters that have sound, also a half-read one, once a chapter is read: no chapter is to mix two voices.
@@ -1598,7 +1610,7 @@ fn new_chapters(s: &AppState) -> Vec<(usize, &DraftChapter)> {
     d.chapters.iter().enumerate().filter(|(_, c)| c.include && !have.contains(&c.key())).collect()
 }
 
-/// Every chapter of the draft's book is read, and its reading ended before the M4B was made.
+/// Every wanted chapter of the draft's book is read, and its reading ended before the M4B was made.
 fn lacks_only_m4b(s: &AppState) -> bool {
     let was_asked = settings(s).is_some_and(|own| own["m4b"] == true);
     let is_ended = |b: &&BookSummary| match b.status.as_str() {
@@ -1606,7 +1618,11 @@ fn lacks_only_m4b(s: &AppState) -> bool {
         "done" => s.book.m4b && was_asked && b.m4b.is_none(),
         _ => false,
     };
-    let is_read = |b: &BookSummary| !b.chapter_list.is_empty() && b.chapter_list.iter().all(|c| c.status == "done");
+    let left = not_now(s).unwrap_or_default();
+    let is_read = |b: &BookSummary| {
+        let rows = || b.chapter_list.iter();
+        rows().any(|c| c.status == "done") && rows().all(|c| c.status == "done" || left.contains(&c.index))
+    };
     linked(s).filter(is_ended).is_some_and(is_read) && new_chapters(s).is_empty()
 }
 
@@ -1719,16 +1735,36 @@ fn places_now(s: &AppState, params: &mut Value) {
     }
 }
 
+/// The chapters of the draft's book that are neither read nor ticked, each with whether the draft has it; `None` when
+/// the draft does not tell.
+fn unticked(s: &AppState) -> Option<Vec<(u32, bool)>> {
+    let b = linked(s).filter(|_| !s.book.book_texts.is_empty())?;
+    let mut drafted: HashMap<u64, bool> = HashMap::new();
+    for c in s.book.draft.iter().flat_map(|d| &d.chapters) {
+        *drafted.entry(c.key()).or_default() |= c.include;
+    }
+    let left = |row: &BookChapterRow| {
+        let ticked = s.book.book_texts.get(row.index as usize).and_then(|b| drafted.get(&b.key));
+        (ticked != Some(&true)).then_some((row.index, ticked.is_some()))
+    };
+    Some(b.chapter_list.iter().filter(|row| row.status != "done").filter_map(left).collect())
+}
+
+fn not_now(s: &AppState) -> Option<Vec<u32>> {
+    Some(unticked(s)?.into_iter().map(|(index, _)| index).collect())
+}
+
+/// Tells the engine which chapters of `params`' book are not to be read now.
+fn skip_now(s: &AppState, params: &mut Value) {
+    if let Some(left) = not_now(s).filter(|_| linked(s).is_some_and(|b| params["id"] == b.id.as_str())) {
+        params["skip"] = json!(left);
+    }
+}
+
 /// How many chapters of the draft's book are neither read nor ticked, and how many of them the draft does not have.
 fn left_out(s: &AppState) -> (usize, usize) {
-    if linked(s).is_none() || s.book.book_texts.is_empty() {
-        return (0, 0);
-    }
-    let of_key = |key: &u64| s.book.draft.iter().flat_map(|d| &d.chapters).filter(|c| c.key() == *key).collect();
-    let rows = linked(s).into_iter().flat_map(|b| &b.chapter_list).filter(|row| row.status != "done");
-    let drafts = rows.map(|row| s.book.book_texts.get(row.index as usize).map_or_else(Vec::new, |b| of_key(&b.key)));
-    let left: Vec<Vec<&DraftChapter>> = drafts.filter(|same| !same.iter().any(|c| c.include)).collect();
-    (left.len(), left.iter().filter(|same| same.is_empty()).count())
+    let left = unticked(s).unwrap_or_default();
+    (left.len(), left.iter().filter(|(_, drafted)| !drafted).count())
 }
 
 /// The ticked chapters that the M4B of the draft's book waits for, and when it is made.
@@ -1749,7 +1785,7 @@ fn nothing_to_read(s: &AppState) -> String {
     let ticks = ticks.map(|n| tn("book.left_out", n, &[("n", &grouped(n))]));
     let gone = Some(gone as u64).filter(|n| *n > 0);
     let gone = gone.map(|n| tn("book.left_out_gone", n, &[("n", &grouped(n))]));
-    ticks.into_iter().chain(gone).chain(s.book.m4b.then(|| t("book.m4b_when_all"))).collect::<Vec<_>>().join(" ")
+    ticks.into_iter().chain(gone).collect::<Vec<_>>().join(" ")
 }
 
 /// Reads the ticked chapters: a new book the first time, then more chapters into the same one.
@@ -1784,6 +1820,7 @@ fn read_book(s: &mut AppState) {
     if let Some(numbers) = numbers_in_book(s, &params["id"]) {
         (params["numbers"], params["total"]) = (json!(numbers), json!(list_len(s)));
     }
+    skip_now(s, &mut params);
     turn::add(s, Step::Add, params, Some(json!(chapters)), audio_s);
 }
 
@@ -1803,17 +1840,24 @@ pub(super) fn stop_book(s: &mut AppState, id: &str, how: &'static str) {
     } else if how == "cancel" {
         // A paused book: the engine just drops the unfinished chapter.
         b.changes.insert(req);
+        let left = left_in(s, id);
+        let b = &mut s.book;
         for p in b.project.iter_mut().chain(&mut b.aside).chain(&mut b.recent).filter(|p| p.id == id) {
             p.status = "cancelled".into();
-            reset_partial(p);
+            reset_partial(p, &left);
         }
         turn::cancelled(s, id);
     }
 }
 
-fn reset_partial(p: &mut BookSummary) {
+fn left_in(s: &AppState, id: &str) -> Vec<u32> {
+    not_now(s).filter(|_| linked(s).is_some_and(|b| b.id == id)).unwrap_or_default()
+}
+
+/// `left`: chapters left out for now, which keep the part that is read.
+fn reset_partial(p: &mut BookSummary, left: &[u32]) {
     for c in &mut p.chapter_list {
-        if c.status != "done" {
+        if c.status != "done" && !left.contains(&c.index) {
             c.status = "waiting".into();
             c.segment = 0;
             c.audio_s = 0.0;
@@ -2555,8 +2599,8 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
         "book.progress" if shown => {
             let Ok(pr) = serde_json::from_value::<BookProgress>(data.clone()) else { return };
             let p = s.book.project.as_mut().expect("shown");
-            p.totals = pr.totals;
-            p.current = pr.chapter;
+            (p.totals, p.reading) = (pr.totals, pr.reading);
+            (p.current, p.place, p.chapters) = (pr.chapter, pr.place, pr.chapters);
             p.status = "running".into();
             if let Some(c) = p.chapter_list.iter_mut().find(|c| c.index == pr.chapter)
                 && c.status != "done"
@@ -2579,7 +2623,7 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
                 note_speed(s, preset, r);
             }
             let p = s.book.project.as_mut().expect("shown");
-            p.totals = totals;
+            (p.totals, p.reading) = (totals, ch.reading);
             p.chapters_done += 1;
             if let Some(c) = p.chapter_list.iter_mut().find(|c| c.index == ch.index) {
                 c.status = "done".into();
@@ -2598,12 +2642,13 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
                 let p = s.book.project.as_mut().expect("shown");
                 p.status = "done".into();
                 p.job = None;
-                p.totals = done.totals;
+                (p.totals, p.reading) = (done.totals, done.reading);
                 p.m4b = done.m4b.clone();
+                p.chapters = if done.chapters > 0 { done.chapters } else { p.chapters };
                 p.chapters_done = p.chapters;
                 let (id, totals) = (p.id.clone(), p.totals.clone());
+                let len = fmt_len(p.now().totals.audio_s);
                 turn::ended(s, &id, End::Done(&totals));
-                let len = fmt_len(totals.audio_s);
                 let ready = if !done.m4b_requested || done.m4b.is_some() {
                     tf("book.ready", &[("len", &len)])
                 } else if queue::view::no_aac(s).is_some() {
@@ -2621,7 +2666,8 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
                 let p = s.book.project.as_mut().expect("shown");
                 p.status = "paused".into();
                 p.job = None;
-                p.totals = sum.totals;
+                (p.totals, p.reading) = (sum.totals, sum.reading);
+                (p.chapters, p.chapters_done, p.place) = (sum.chapters, sum.chapters_done, sum.place);
                 if sum.voice_id.is_some() {
                     (p.voice_id, p.voices) = (sum.voice_id, sum.voices);
                 }
@@ -2637,11 +2683,13 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
             if shown {
                 let code = data.get("code").and_then(Value::as_str).unwrap_or("internal").to_owned();
                 let text = super::errors::say_event(data, &t("book.stopped_error"));
+                let left = left_in(s, id);
                 let p = s.book.project.as_mut().expect("shown");
                 p.job = None;
                 if code == "cancelled" {
                     p.status = "cancelled".into();
-                    reset_partial(p);
+                    p.reading = None;
+                    reset_partial(p, &left);
                 } else {
                     p.status = "error".into();
                     p.error = Some(protocol::EngineError::new(&code, text.clone()));
@@ -2928,6 +2976,11 @@ pub fn rate_of(s: &AppState, preset: &str) -> Option<super::speed::Rate> {
     super::speed::rate(measured, device, fast)
 }
 
+/// "3.4", "12".
+pub fn fmt_times(x: f32) -> String {
+    if x < 9.95 { format!("{x:.1}") } else { format!("{x:.0}") }
+}
+
 /// With no-break spaces, so a line never ends between a number and its unit.
 pub fn unbroken(len: String) -> String {
     len.replace(' ', "\u{a0}")
@@ -3050,10 +3103,26 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
                 .build(p),
         )
         .child(icon_button(p, "book-close", &icons::CLOSE, &t("book.close_file"), close));
-    let inc: Vec<&DraftChapter> = d.chapters.iter().filter(|c| c.include).collect();
+    let read = as_it_reads(s, d).map(|b| (b, b.now()));
+    let of = read.as_ref().map(|(_, now)| &now.indexes).filter(|of| !of.is_empty());
+    let counts = |c: &&DraftChapter| match of {
+        Some(of) => book_row(s, c).is_some_and(|(_, row)| of.contains(&row.index)),
+        None => c.include,
+    };
+    let inc: Vec<&DraftChapter> = d.chapters.iter().filter(counts).collect();
     let words: u32 = inc.iter().map(|c| c.words).sum();
     let speed = s.speak.speed.max(0.5);
-    let audio = inc.iter().map(|c| c.est_s).sum::<f32>() / speed;
+    let longer = longer(s, d);
+    let audio = read
+        .as_ref()
+        .and_then(|(_, now)| now.totals.est_audio_s)
+        .unwrap_or_else(|| inc.iter().map(|c| read_len(s, c).unwrap_or(c.est_s / speed * longer)).sum());
+    let reading = read.as_ref().is_some_and(|(b, _)| b.status == "running");
+    let left =
+        read.as_ref().filter(|(b, _)| b.status != "done").and_then(|(_, now)| match reading && s.book.m4b_making {
+            true => s.book.m4b_progress.1,
+            false => now.totals.eta_s,
+        });
     let make = make_rate(s, Job::Book).filter(|_| audio > 0.0);
     let stat = |value: String, what: String| {
         col()
@@ -3074,6 +3143,10 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .child(stat(group(words), tn("book.stat_words", words.into(), &[])))
         .child(stat(format!("~{}", fmt_len(audio)), t("book.stat_audio")))
         .child(match make {
+            _ if left.is_some_and(|s| s > 0.0) => {
+                stat(format!("~{}", fmt_len(left.unwrap_or(0.0))), t("book.stat_left"))
+            }
+            _ if reading => stat("—".into(), t("book.stat_left")),
             Some(rate) => stat(rate.label(audio), t("book.stat_make")),
             None if inc.is_empty() => stat("—".into(), t("book.stat_make")),
             None => stat(t("book.stat_after_first"), t("book.stat_make_time")),
@@ -3095,7 +3168,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         |_: &AppState, i| Cow::Owned(format!("book-ch{i}")),
         move |s: &AppState, i| {
             let Some(d) = s.book.draft.as_ref().filter(|d| i < d.chapters.len()) else { return el() };
-            draft_row(s, p, i, &d.chapters[i], i + 1 == d.chapters.len())
+            draft_row(s, p, i, &d.chapters[i], i + 1 == d.chapters.len(), longer)
         },
     );
     let linked = linked(s);
@@ -3110,12 +3183,9 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
                     false => tf("book.only_to_finish", &[("button", &button)]),
                 };
             }
-            let (n, gone) = left_out(s);
-            let unticked = Some((n - gone) as u64).filter(|n| *n > 0);
-            let unticked = unticked.map(|n| tn("book.unticked_too", n, &[("n", &grouped(n))]));
             // With the line on the other voice there is no room for both in the smallest window.
             let of_m4b = m4b_waits(s).filter(|_| other_voice(s).is_none());
-            let said = [Some(t("book.hint_linked")), unticked, of_m4b];
+            let said = [Some(t("book.hint_linked")), of_m4b];
             return said.into_iter().flatten().collect::<Vec<_>>().join(" ");
         }
         tf(
@@ -3155,34 +3225,42 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
             still_bar(s, p, t("book.ready_to_read"), hints, vec![start])
         }
     };
-    let mut c = col()
-        .key("book-draft")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(12.0)
-        .child(file_card(p, &title, name_line, right))
-        .child(totals);
+    let mut c =
+        col().key("book-draft").w_full().grow(1.0).min_h(0.0).gap(12.0).child(file_card(p, &title, name_line, right));
+    let crew = linked
+        .filter(|b| b.status == "running" && s.book.cast_stage.is_none() && !s.book.m4b_making)
+        .and_then(|_| super::receivers::crew_panel(s, p));
+    let beside_crew = crew.is_some();
+    // A low window has no room for everything; the progress says as much as the totals.
+    let room = s.receivers.window_h.get() - super::receivers::crew_height(s);
+    if !beside_crew || !super::receivers::low(s) && room >= 590.0 {
+        c = c.child(totals);
+    }
+    // The voices cannot be changed while the book is read: beside the computers they stand only where all of it fits.
+    let voices = if s.book.voices > 1 { 150.0 } else { 0.0 };
+    let tight = beside_crew && room < 730.0 + voices;
     if let Some(w) = f.warnings.first() {
         c = c.child(text(w.clone()).font(ty::CAPTION).color(p.warn).wrap());
     }
     if let Some(b) = linked.filter(|b| b.status == "running" || b.chapters_done > 0) {
-        c = c.child(progress_block(s, p, b));
+        c = c.child(progress_block(s, p, b)).children(crew);
     }
-    c = c.child(chapter_scroller(p, Some(select_all_row(p, d)), list)).children(turn::again_line(s, p));
-    c = c.child(
+    let chapters = chapter_scroller(p, Some(select_all_row(p, d)), list);
+    let two_rows = if beside_crew { chapters.min_h(136.0) } else { chapters };
+    c = c.child(two_rows).children(turn::again_line(s, p));
+    let cast = || {
         col()
             .key("book-cast-scroll")
             .w_full()
-            .shrink()
+            .shrink_by(100.0)
             .min_h(0.0)
             .scroll(ScrollSpec { stick_bottom: false })
             .scroll_edge_fade(14.0)
             .gap(12.0)
             .children(super::unsure::line(s, p))
-            .child(cast_view(s, p)),
-    );
-    c.child(bar)
+            .child(cast_view(s, p))
+    };
+    c.children((!tight).then(cast)).child(bar)
 }
 
 fn folder_button(s: &AppState) -> Option<Button> {
@@ -3725,7 +3803,42 @@ fn check_box(p: Palette, key: String, on: bool, on_press: impl Fn(&mut AppState)
     }
 }
 
-fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -> El {
+/// The length of a chapter that is read.
+fn read_len(s: &AppState, c: &DraftChapter) -> Option<f32> {
+    book_row(s, c).filter(|(_, row)| row.status == "done" && row.audio_s > 0.0).map(|(_, row)| row.audio_s)
+}
+
+/// The draft's book, when what it reads is what is ticked: its own figures are the ones to show.
+fn as_it_reads<'a>(s: &'a AppState, d: &Draft) -> Option<&'a BookSummary> {
+    let b = linked(s)?;
+    let left = not_now(s)?;
+    let of = b.reading.as_ref().map(|r| &r.indexes);
+    let same = |c: &DraftChapter| match book_row(s, c) {
+        Some((_, row)) => row.status != "done" || c.include == of.is_none_or(|of| of.contains(&row.index)),
+        None => !c.include,
+    };
+    let unread = || b.chapter_list.iter().filter(|row| row.status != "done");
+    let as_ticked = || unread().all(|row| row.skipped == left.contains(&row.index)) && d.chapters.iter().all(same);
+    (b.status == "running" || as_ticked()).then_some(b)
+}
+
+/// How many times longer than estimated the book comes out so far. The more is read, the more it counts.
+fn longer(s: &AppState, d: &Draft) -> f32 {
+    const DOUBT_S: f32 = 60.0;
+    let part = |row: &BookChapterRow| match row.status.as_str() {
+        "done" => 1.0,
+        _ if row.segments > 0 => row.segment as f32 / row.segments as f32,
+        _ => 0.0,
+    };
+    let of_chapter = |c: &DraftChapter| {
+        let (_, row) = book_row(s, c).filter(|(_, row)| row.audio_s > 0.0)?;
+        Some((row.audio_s, c.est_s / s.speak.speed.max(0.5) * part(row)))
+    };
+    let (real, est) = d.chapters.iter().filter_map(of_chapter).fold((0.0, 0.0), |(a, b), (c, d)| (a + c, b + d));
+    (real + DOUBT_S) / (est + DOUBT_S)
+}
+
+fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool, longer: f32) -> El {
     let renaming = s.book.renaming.as_ref().filter(|(k, _)| *k == i);
     let title: El = match renaming {
         Some((_, edit)) => kit::submit_field(
@@ -3747,11 +3860,8 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
             .help(t("book.rename_help"))
             .on_press(move |s: &mut AppState| start_rename(s, i)),
     };
-    let meta = tn(
-        "book.chapter_meta",
-        c.words.into(),
-        &[("count", &group(c.words)), ("len", &fmt_len(c.est_s / s.speak.speed.max(0.5)))],
-    );
+    let len = read_len(s, c).unwrap_or(c.est_s / s.speak.speed.max(0.5) * longer);
+    let meta = tn("book.chapter_meta", c.words.into(), &[("count", &group(c.words)), ("len", &fmt_len(len))]);
     let mut r = row()
         .key(format!("book-ch{i}"))
         .w_full()
@@ -3841,18 +3951,19 @@ fn status_word(b: &BookSummary) -> (String, Tone) {
 }
 
 fn progress_label(s: &AppState, b: &BookSummary) -> String {
-    let tot = &b.totals;
-    let k = (b.current + 1).min(b.chapters.max(1));
+    let now = b.now();
+    let tot = &now.totals;
+    let k = if now.place > 0 { now.place } else { b.current + 1 }.min(now.chapters.max(1));
     let pct = |v: f32| format!("{v:.0}");
     match b.status.as_str() {
         "running" if s.book.cast_stage.is_some() => {
             tf("book.finding_pct", &[("pct", &pct(s.book.cast_stage.unwrap_or(0.0)))])
         }
         "running" if s.book.m4b_making => tf("book.m4b_pct", &[("pct", &pct(s.book.m4b_progress.0))]),
-        "running" => tf("book.chapter_of_pct", &[("k", &k), ("total", &b.chapters), ("pct", &pct(tot.percent))]),
-        "done" if b.chapters == 1 => t("book.one_read"),
-        "done" => tn("book.all_read", b.chapters.into(), &[]),
-        _ => tn("book.done_pct", b.chapters.into(), &[("done", &b.chapters_done), ("pct", &pct(tot.percent))]),
+        "running" => tf("book.chapter_of_pct", &[("k", &k), ("total", &now.chapters), ("pct", &pct(tot.percent))]),
+        "done" if now.chapters == 1 => t("book.one_read"),
+        "done" => tn("book.all_read", now.chapters.into(), &[]),
+        _ => tn("book.done_pct", now.chapters.into(), &[("done", &now.chapters_done), ("pct", &pct(tot.percent))]),
     }
 }
 
@@ -3863,7 +3974,7 @@ fn time_left(s: &AppState, b: &BookSummary) -> Option<String> {
             None => t("book.m4b_starting"),
         });
     }
-    let eta = b.totals.eta_s.filter(|_| b.status != "done")?;
+    let eta = b.now().totals.eta_s.filter(|_| b.status != "done")?;
     Some(tf("book.ready_in", &[("len", &fmt_len(eta))]))
 }
 
@@ -3875,13 +3986,13 @@ fn read_part(s: &AppState, b: &BookSummary) -> f32 {
     } else if running && s.book.m4b_making {
         s.book.m4b_progress.0 / 100.0
     } else {
-        (b.totals.percent / 100.0).max(if running { 0.01 } else { 0.0 })
+        (b.now().totals.percent / 100.0).max(if running { 0.01 } else { 0.0 })
     }
 }
 
 fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
     let running = b.status == "running";
-    let tot = &b.totals;
+    let tot = &b.now().totals;
     let label = progress_label(s, b);
     let making = running && s.book.m4b_making;
     let mut facts = vec![match tot.est_audio_s.filter(|_| b.status != "done" && !making) {
@@ -3889,11 +4000,13 @@ fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
         None => tf("book.audio_len", &[("len", &fmt_len(tot.audio_s))]),
     }];
     facts.extend(time_left(s, b));
-    if let Some(r) = tot.rtf.filter(|r| *r > 0.0 && !making) {
-        facts.push(if r < 1.0 {
-            tf("book.faster", &[("x", &format!("{:.0}", 1.0 / r))])
+    let speed = if running { tot.speed } else { tot.rtf.filter(|r| *r > 0.0 && b.status == "done").map(|r| 1.0 / r) };
+    let in_panel = running && super::receivers::has_crew(s);
+    if let Some(speed) = speed.filter(|speed| *speed > 0.0 && !making && !in_panel) {
+        facts.push(if speed >= 1.0 {
+            tf("book.faster", &[("x", &fmt_times(speed))])
         } else {
-            tf("book.slower", &[("x", &format!("{r:.1}"))])
+            tf("book.slower", &[("x", &fmt_times(1.0 / speed))])
         });
     }
     if b.status == "done" && tot.elapsed_s > 0.0 {
@@ -3920,7 +4033,10 @@ fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
                         .wrap(),
                 ),
         )
-        .child(progress_bar(p, Some(read_part(s, b))))
+        .child(match super::receivers::pieces(s, p, tot.audio_s).filter(|_| in_panel && !making) {
+            Some(pieces) => progress_pieces(p, read_part(s, b), &pieces),
+            None => progress_bar(p, Some(read_part(s, b))),
+        })
 }
 
 fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
@@ -3935,10 +4051,7 @@ fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
         let title = match s.book.stopping {
             Some("pause") => t("book.pausing"),
             Some(_) => t("book.cancelling"),
-            None => {
-                let others = super::receivers::computers(s);
-                [t("book.reading")].into_iter().chain(others).collect::<Vec<_>>().join(" · ")
-            }
+            None => t("book.reading"),
         };
         (title, t("book.reading_hint"))
     };
@@ -4183,6 +4296,7 @@ fn scene_project(s: &mut AppState, status: &str, done: usize, seg: (u32, u32)) {
                 title: (*t).into(),
                 words: *w,
                 status: st.into(),
+                skipped: false,
                 segment: if st == "partial" { seg.0 } else { 0 },
                 segments: if st == "partial" { seg.1 } else { 0 },
                 audio_s: if st == "done" {
@@ -4211,6 +4325,7 @@ fn scene_project(s: &mut AppState, status: &str, done: usize, seg: (u32, u32)) {
         chapters: rows.len() as u32,
         chapters_done: done as u32,
         current: done.min(rows.len() - 1) as u32,
+        place: done.min(rows.len() - 1) as u32 + 1,
         folder: Some("/tmp/books/Moby-Dick".into()),
         m4b: finished.then(|| PathBuf::from("/tmp/books/Moby-Dick/Moby-Dick.m4b")),
         words: CHAPTERS.iter().map(|c| c.1).sum(),
@@ -4219,6 +4334,7 @@ fn scene_project(s: &mut AppState, status: &str, done: usize, seg: (u32, u32)) {
             audio_s: audio,
             elapsed_s: audio * 0.32,
             rtf: Some(0.32),
+            speed: (status == "running").then_some(3.4),
             eta_s: (!finished).then_some((total - audio) * 0.32),
             est_audio_s: Some(total),
         },
@@ -4330,7 +4446,11 @@ pub fn scene_m4b(s: &mut AppState) {
 
 pub fn scene_memory_wait(s: &mut AppState) {
     scene_project(s, "running", 3, (37, 112));
-    s.book.memory_wait = Some(60.0);
+    waits_for_memory(s, 60.0);
+}
+
+pub fn waits_for_memory(s: &mut AppState, seconds: f32) {
+    s.book.memory_wait = Some(seconds);
 }
 
 pub fn scene_paused(s: &mut AppState) {
@@ -4423,6 +4543,61 @@ fn untick(s: &mut AppState, chapters: std::ops::Range<usize>) {
 fn scene_left_out(s: &mut AppState) {
     scene_project(s, "paused", CHAPTERS.len() - 2, (0, 0));
     untick(s, CHAPTERS.len() - 2..CHAPTERS.len());
+}
+
+/// Ten chapters, of which the first three are read now. They come out longer than estimated.
+pub fn scene_three_of_ten(s: &mut AppState) {
+    scene_project(s, "running", 2, (37, 112));
+    let (Some(d), Some(b)) = (s.book.draft.as_mut(), s.book.project.as_mut()) else { return };
+    while d.chapters.len() < 10 {
+        let n = d.chapters.len();
+        let title = format!("Chapter {n}. {}", ["Nantucket", "Chowder"][n % 2]);
+        let text = format!("Chapter {n}.");
+        d.chapters.push(DraftChapter { title: title.clone(), text: text.clone(), ..d.chapters[n - 1].clone() });
+        d.chapters[n].key = OnceLock::new();
+        s.book.book_texts.push(BookText { key: text_key(&text), text });
+        b.chapter_list.push(BookChapterRow { index: n as u32, title, status: "waiting".into(), ..Default::default() });
+    }
+    d.chapters.truncate(10);
+    d.chapters[3..].iter_mut().for_each(|c| c.include = false);
+    b.chapter_list[3..].iter_mut().for_each(|c| c.skipped = true);
+    b.chapter_list.iter_mut().for_each(|c| c.audio_s *= 1.3);
+    let audio = b.chapter_list.iter().map(|c| c.audio_s).sum::<f32>();
+    let est = d.chapters[..3].iter().map(|c| c.est_s * 1.3).sum::<f32>();
+    (b.chapters, b.totals.percent) = (3, 100.0 * audio / est);
+    (b.totals.audio_s, b.totals.est_audio_s, b.totals.eta_s) = (audio, Some(est), Some((est - audio) / 3.4));
+}
+
+/// The third of ten chapters is read now, the two before it were read another time and are unticked.
+pub fn scene_next_of_ten(s: &mut AppState) {
+    scene_three_of_ten(s);
+    untick(s, 0..2);
+    let (Some(d), Some(b)) = (s.book.draft.as_ref(), s.book.project.as_mut()) else { return };
+    let (audio, est) = (b.chapter_list[2].audio_s, d.chapters[2].est_s * 1.3);
+    b.reading = Some(protocol::BookReading {
+        indexes: vec![2],
+        chapters: 1,
+        chapters_done: 0,
+        place: 1,
+        totals: protocol::BookTotals {
+            percent: 100.0 * audio / est,
+            audio_s: audio,
+            est_audio_s: Some(est),
+            eta_s: Some((est - audio) / 3.4),
+            ..b.totals.clone()
+        },
+    });
+}
+
+impl BookState {
+    /// The book on show is one for sale; its audio so far and its speed.
+    pub(super) fn licensed_demo(&mut self) -> (f32, f32) {
+        let label = Some(mimvox_licence::label(427193));
+        self.recent.iter_mut().for_each(|b| b.licence.clone_from(&label));
+        let b = self.project.as_mut().expect("a book is open");
+        b.licence = label;
+        (b.now().totals.audio_s, b.totals.speed.unwrap_or_default())
+    }
 }
 
 /// The book is read on with two chapters unticked.
@@ -4591,6 +4766,8 @@ pub fn scenes() -> &'static [super::Scene] {
         ("book_finished", scene_finished),
         ("book_finished_other_voice", scene_finished_other_voice),
         ("book_linked", scene_linked),
+        ("book_three_of_ten", scene_three_of_ten),
+        ("book_next_of_ten", scene_next_of_ten),
         ("book_left_out", scene_left_out),
         ("book_unticked", scene_unticked),
         ("book_m4b_left", scene_m4b_left),
@@ -5763,7 +5940,7 @@ mod m4b_tests {
             chapters(&mut s)[3].include = ticked;
             bar(s)
         };
-        let lacks = "Chapter 4 is not read yet. The M4B is made when every chapter of the book is read.";
+        let lacks = "Chapter 4 is not read yet. The M4B is made when the ticked chapters are read.";
         assert!(wants(true).contains(lacks), "{}", wants(true));
         assert!(
             wants(false).contains("Only the M4B is missing. Press “Read the book” to make it."),
@@ -5779,40 +5956,53 @@ mod m4b_tests {
         holds(&mut s, &["done", "done", "done"]);
         s.book.project.as_mut().unwrap().status = "error".into();
         let bar = bar(s);
-        let said = "Every chapter is read. Press “Read the book” to finish the book without an M4B.";
+        let said = "The ticked chapters are read. Press “Read the book” to finish the book without an M4B.";
         assert!(bar.contains(said) && !bar.contains(&t("book.hint_linked")), "{bar}");
     }
 
     #[test]
-    fn chapters_left_out_put_the_m4b_off() {
+    fn the_m4b_does_not_wait_for_chapters_left_out() {
         let mut s = begun();
         holds(&mut s, &["waiting", "done", "done"]);
         chapters(&mut s).truncate(3);
         asked_for(&mut s, true);
-        let missing = "1 chapter of this book is not read yet. Tick it to read it. \
-                       The M4B is made when every chapter of the book is read.";
+        assert_eq!((read_blocker(&s), unread(&s).len()), (None, 0));
+        asked_for(&mut s, false);
+        s.book.project.as_mut().unwrap().status = "done".into();
+        let missing = "1 chapter of this book is not read yet. Tick it to read it.";
         assert_eq!(read_blocker(&s).as_deref(), Some(missing));
         chapters(&mut s)[0].include = true;
         assert_eq!((read_blocker(&s), unread(&s).len()), (None, 1));
+        asked_for(&mut s, true);
+        chapters(&mut s)[0].include = false;
+        s.book.project.as_mut().unwrap().status = "paused".into();
+        let bar = bar(s);
+        assert!(bar.contains("Only the M4B is missing. Press “Resume” to make it."), "{bar}");
     }
 
     #[test]
-    fn only_chapters_of_the_list_are_called_unticked() {
-        let of = |ticked: bool| {
-            let mut s = begun();
-            holds(&mut s, &["waiting", "done", "waiting"]);
-            chapters(&mut s).remove(2);
-            chapters(&mut s)[0].include = ticked;
-            bar(s)
+    fn the_engine_is_told_which_chapters_are_left_out() {
+        let told = |s: &AppState, id: &str| {
+            let mut params = json!({ "id": id });
+            skip_now(s, &mut params);
+            params.get("skip").cloned()
         };
-        assert!(of(false).contains("1 unticked chapter of this book is read too."), "{}", of(false));
-        assert!(!of(true).contains("unticked"), "{}", of(true));
+        let mut s = begun();
+        holds(&mut s, &["waiting", "done", "waiting"]);
+        chapters(&mut s).remove(2);
+        assert_eq!(told(&s, "moby"), Some(json!([0, 2])));
+        chapters(&mut s)[0].include = true;
+        assert_eq!(told(&s, "moby"), Some(json!([2])));
+        assert_eq!(told(&s, "another"), None);
+        s.book.draft = None;
+        assert_eq!(told(&s, "moby"), None);
     }
 
     #[test]
     fn unread_chapters_that_have_no_row_are_not_to_be_ticked() {
         let mut s = begun();
         holds(&mut s, &["waiting", "done", "waiting"]);
+        s.book.project.as_mut().unwrap().status = "done".into();
         chapters(&mut s).truncate(2);
         let gone = "1 chapter of this book is not read and not in this list any more.";
         let ticks = "1 chapter of this book is not read yet. Tick it to read it.";

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from mimvox_engine import aio, backends, block, config, licence, normox, reflang, server, tts
+from mimvox_engine import aio, backends, block, config, licence, normox, reflang, rvc, server, tts, zsvc
 from mimvox_engine.backends import SynthParams, clone, omnivoice_text
 from test_book import Backend
 
@@ -405,9 +405,26 @@ def test_the_state_is_told_when_it_changes(run, clip, tmp_path):
 
     first, told = run(body)
     models = [[(m["id"], m["status"]) for m in s["models"]] for s in told]
-    assert first == {"device": "RTX 4070", "models": [{"id": "voxcpm", "status": "idle"}], "busy": False}
+    idle = [{"id": "voxcpm", "status": "idle"}]
+    assert first == {"device": "RTX 4070", "models": idle, "busy": False, "converts": "missing", "accents": "missing"}
     assert models == [[("voxcpm", "ready")]] * 3 + [[("voxcpm", "paused")]]
     assert [s["busy"] for s in told] == [False, True, False, False]
+
+
+def test_a_loaded_model_is_told_before_the_block_is_made(run, clip, tmp_path):
+    async def body(engine, voice):
+        voice.go_on.clear()
+        engine.ask("1", "block.state")
+        engine.ask("2", "block.synth", **asked(clip, tmp_path))
+        await voice.at_work.wait()
+        await engine.flush()
+        so_far = engine.lines.getvalue().decode()
+        voice.go_on.set()
+        await engine.done()
+        return [json.loads(line) for line in so_far.splitlines()]
+
+    told = [m["data"]["models"] for m in run(body) if m.get("event") == "block.state"]
+    assert told == [[{"id": "voxcpm", "status": "ready"}]]
 
 
 @pytest.mark.parametrize("own", [None, 7])
@@ -451,3 +468,141 @@ def test_the_stress_dictionary_of_this_computer_is_not_used_for_a_commercial_blo
     asyncio.run(voice.synthesize("Привітання", "uk", "clip.wav", params))
     said = omnivoice_text.normalize("помилка", "uk", backend="zonos", auto_stress=asked[0].get("auto_stress", True))
     assert (said != "помилка") is auto
+
+
+class Converter:
+    def __init__(self, fail=None, crowds=None):
+        self.asked, self.fail, self.crowds = [], fail, crowds
+        self.holds_received = False
+
+    async def convert_received(self, src, dst, voice, index_rate, pitch):
+        self.asked.append((voice.name, index_rate, pitch))
+        self.holds_received = True
+        if self.crowds is not None:
+            self.crowds.state = "idle"
+        if self.fail is not None:
+            raise self.fail
+        dst.write_bytes(src.read_bytes() + b"anna")
+
+    async def forget_received(self):
+        self.holds_received = False
+
+
+def no_memory():
+    error = rvc.RvcError("no memory")
+    error.memory = True
+    return error
+
+
+@pytest.mark.parametrize(
+    ("how", "told"),
+    [
+        ("fine", {"converted": True}),
+        ("no memory", {"converted": False, "trouble": "memory"}),
+        ("fails", {"converted": False, "trouble": "failed"}),
+        ("not here", {"converted": False, "trouble": "voice"}),
+        ("one of two", {"converted": True, "trouble": "memory"}),
+    ],
+)
+def test_a_block_gets_the_sound_of_the_host_s_voice(run, clip, tmp_path, monkeypatch, how, told):
+    async def body(engine, voice):
+        monkeypatch.setattr(voice, "loaded", lambda: voice.state == "ready", raising=False)
+        fail = {"no memory": no_memory(), "fails": rvc.RvcError("no")}.get(how)
+        worker = Converter(fail, voice if how == "one of two" else None)
+        monkeypatch.setattr(rvc, "_WORKER", worker)
+        monkeypatch.setattr(rvc, "get", lambda _: worker)
+        sent = tmp_path / "abc.voice"
+        if how != "not here":
+            sent.touch()
+        convert = {"voice": str(sent), "index_rate": 0.3, "pitch": -2}
+        engine.ask("1", "block.synth", **asked(clip, tmp_path, convert=convert))
+        await engine.done()
+        engine.ask("2", "block.forget")
+        answers, _ = await engine.answered()
+        assert not worker.holds_received
+        assert worker.asked == ([] if how == "not here" else [("abc.voice", 0.3, -2)])
+        return answers["1"]["result"]
+
+    result = run(body)
+    assert {k: v for k, v in result.items() if k in ("converted", "trouble")} == told
+    made = Path(result["path"]).read_bytes()
+    assert made.startswith(b"RIFF")
+    assert made.endswith(b"anna") == told["converted"]
+    assert not list(tmp_path.glob("*-converted.wav"))
+
+
+class Accents:
+    def __init__(self, fail=None):
+        self.asked, self.fail = [], fail
+
+    async def convert(self, src, dst, ref, timeout=None, steps=0):
+        self.asked.append((ref, steps))
+        if self.fail is not None:
+            raise self.fail
+        dst.write_bytes(src.read_bytes() + b"anna")
+
+
+def too_little():
+    error = zsvc.ZsvcError("no memory")
+    error.memory = True
+    return error
+
+
+@pytest.mark.parametrize(
+    ("worker", "told"),
+    [
+        (Accents(), {"converted": True}),
+        (Accents(too_little()), {"converted": False, "trouble": "memory"}),
+        (Accents(zsvc.ZsvcError("no")), {"converted": False, "trouble": "failed"}),
+        (None, {"converted": False, "trouble": "failed"}),
+    ],
+)
+def test_a_native_accent_gets_the_voice_of_the_host(run, clip, tmp_path, monkeypatch, worker, told):
+    voice_clip = tmp_path / "timbre.wav"
+    voice_clip.write_bytes(clip.read_bytes())
+
+    async def body(engine, voice):
+        monkeypatch.setattr(zsvc, "get", lambda *_: worker)
+        given = asked(clip, tmp_path, timbre=str(voice_clip))
+        given["params"]["convert_steps"] = 6
+        engine.ask("1", "block.synth", **given)
+        await engine.done()
+        given["timbre"] = None
+        engine.ask("2", "block.synth", **given)
+        answers, _ = await engine.answered()
+        assert answers["2"]["error"]["code"] == "bad_request"
+        ((_, _, reference, params),) = voice.calls
+        assert (reference, params.timbre) == (str(clip), None)
+        return answers["1"]["result"]
+
+    result = run(body)
+    assert {k: v for k, v in result.items() if k in ("converted", "trouble")} == told
+    assert Path(result["path"]).read_bytes().endswith(b"anna") == told["converted"]
+    assert worker is None or worker.asked == [(str(voice_clip), 6)]
+
+
+@pytest.mark.parametrize("convert", ["x", {}, {"voice": 5}, {"voice": "a.voice", "index_rate": 7}])
+def test_a_conversion_that_makes_no_sense_is_refused(run, clip, tmp_path, convert):
+    async def body(engine, voice):
+        engine.ask("1", "block.synth", **asked(clip, tmp_path, convert=convert))
+        answers, _ = await engine.answered()
+        assert voice.calls == []
+        return answers["1"]["error"]["code"]
+
+    assert run(body) == "bad_request"
+
+
+def test_the_voices_of_a_host_are_gone_after_the_end(run, clip, tmp_path, monkeypatch):
+    async def nothing():
+        return None
+
+    async def body(engine, voice):
+        left = tmp_path / "data" / "tmp" / "receiver" / "1"
+        left.mkdir(parents=True)
+        (left / "abc.voice").touch()
+        await engine.close()
+        assert not left.parent.exists()
+
+    monkeypatch.setattr(server, "_stop_workers", nothing)
+    monkeypatch.setattr(server.aio, "_closing", [False])
+    run(body)

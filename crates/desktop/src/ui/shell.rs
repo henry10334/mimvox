@@ -1028,6 +1028,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         let side = |key: &str| cx.layout_with(key, |r| r[2]).unwrap_or(0.0);
         measured_fit(s, header_w, leading + side("left"), trailing, side("right"))
     };
+    let window_h = cx.layout_with("root", |r| r[3]);
+    s.receivers.window_h.set(window_h.unwrap_or(0.0));
     let page = body_page(s, cx);
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).pt(14.0).gap(12.0);
     if let Some(b) = super::update::banner(s, p) {
@@ -1059,8 +1061,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .instant_entrances()
             .child(page),
     );
-    let window_h = cx.layout_with("root", |r| r[3]);
-    s.receivers.short.set(window_h.is_some_and(|h| h < 720.0));
     // Header, background and glass panels are cached textures (`El::cache`): uncached, hovering across the window
     // on a 165 Hz display drew whole frames at 36 W on the GPU against 12 W idle.
     let mut overlays = overlays(s, p);
@@ -1420,8 +1420,8 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
         .children(fit.word.then(|| text("Mimvox").font(ty::TITLE).color(p.text)))
         .child(super::update::version_button(s, p));
     let engine = (!super::onboarding::folder_missing(s)).then(|| engine_part(s, p, fit));
-    // Settings, where the language is, cannot be opened from the screens without tabs.
-    let language = (!has_tabs(s)).then(|| language_part(s, p, language_code()));
+    // Settings, where the language is, cannot be opened from the start screen.
+    let language = (s.screen == Screen::Onboarding).then(|| language_part(s, p, language_code()));
     let voice = has_tabs(s).then(|| voice_part(s, p, fit.voice_w));
     let pill = pill_of(p, "right-pill", [language, engine, voice].into_iter().flatten().collect());
     let (switch_l, switch_r) = match licence::switch(s, p, fit.named) {

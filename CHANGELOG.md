@@ -124,11 +124,13 @@
   **Male** or **Female**; the switch in front of the voice is gone. A female voice for the men, or a male one for the
   women, shows a warning.
 * **Other computers can help:** Mimvox on another computer, or a second graphics card in this one, can make speech for
-  this one, so a book, a dub or a long text is made on several at once. On the other computer, turn on **Use this
-  computer to help another Mimvox**, then paste the address it shows into **Settings** > **Other computers** on this
-  one. The texts and the voice's clip go to it over an encrypted connection. When it goes away, the work goes on here.
-  Both computers say when a firewall may be in the way. Other computers need the commercial licence on this one: one
-  licence for any number of them, and none on the computers that help. A second graphics card needs no licence.
+  this one, so a book, a dub or a long text is made on several at once. On the other computer, press **Switch to helper
+  mode** in **Settings** > **Helper computers**, then paste the address it shows into the same place on this one. The
+  texts and the voice's clip go to it over an encrypted connection. With the **Voice training** part there, it also
+  gives the speech the sound of a trained voice; that voice is then sent to it too, without its recordings, unless you
+  turn that off. When it goes away, the work goes on here. Both computers say when a firewall may be in the way. From
+  most other networks its code alone is enough. Other computers need the commercial licence on this one: one licence for
+  any number of them, and none on the computers that help. A second graphics card needs no licence.
 * **Help from a computer without a screen:** `mimvox-server receive` does the same on a server, and so does the Docker
   image.
 * **A model that did not start is no longer called not installed:** when OmniVoice was installed but failed to load,
@@ -146,6 +148,8 @@
 * **Speech goes on after a Pause or Cancel right after the search:** **Pause** or **Cancel** just after Mimvox had found
   who speaks in a book, while the voice models loaded again, left speech stopped until Mimvox was restarted. The models
   now finish loading, and Pause and Cancel take effect at once.
+* **A cancelled book is counted anew:** after **Cancel**, the deleted audio of unfinished chapters still counted when
+  the book was read again, so its length and the time left were shown too long. Now only the audio that is there counts.
 * **Chapters read later keep the book's order:** when a book was started with some chapters unticked and they were read
   later, the M4B could have its chapters in the wrong order, and a later chapter could replace the file of another one
   with the same title. A chapter's file now has its number in the book from the start: a book of chapters 3 and 5 has
@@ -199,6 +203,11 @@
   all 12 chapters again** reads its finished chapters again, in the voices chosen now. Since 0.9.0 this could not be
   reached in the app, and each chapter had to be read again on its own. Reading chapters again no longer loses them when
   a voice of the book was deleted or may not be used: Mimvox now checks that first and keeps the old files.
+* **A computer that helps says what it does:** its window shows how much speech it has made for the other computer and
+  how fast, and says when it loads the voice model or waits for the next part.
+* **A book reads only the chapters you tick:** untick chapters of a paused book and it goes on without them; its
+  progress, length and time left cover the ticked ones. While it is read, the Book screen shows what every computer
+  does, how much speech it made and how fast it is.
 
 ## 0.13.3
 

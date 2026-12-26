@@ -152,11 +152,14 @@
   d'homme pour les femmes, affiche un avertissement.
 * **D'autres ordinateurs peuvent aider :** Mimvox sur un autre ordinateur, ou une deuxième carte graphique dans
   celui-ci, peut créer de la parole pour celui-ci : un livre, un doublage ou un long texte est ainsi créé sur plusieurs
-  à la fois. Sur l'autre ordinateur, activez **Aider un autre Mimvox**, puis collez ici l'adresse affichée, dans
-  **Réglages** > **Autres ordinateurs**. Les textes et l'extrait de la voix lui sont envoyés par une connexion chiffrée.
-  S'il disparaît, le travail continue ici. Les deux ordinateurs signalent quand un pare-feu peut gêner. Pour utiliser
-  d'autres ordinateurs, celui-ci a besoin de la licence commerciale : une seule suffit pour autant d'ordinateurs que
-  vous voulez, et ceux qui aident n'en ont pas besoin. Une deuxième carte graphique n'a pas besoin de licence.
+  à la fois. Sur l'autre ordinateur, appuyez sur **Passer en mode auxiliaire** dans **Réglages** > **Ordinateurs
+  auxiliaires**, puis collez ici, au même endroit, l'adresse affichée. Les textes et l'extrait de la voix lui sont
+  envoyés par une connexion chiffrée. Avec le module **Entraînement de voix**, il donne aussi à la parole le son d'une
+  voix entraînée ; celle-ci lui est alors envoyée aussi, sans ses enregistrements, sauf si vous le désactivez. S'il
+  disparaît, le travail continue ici. Les deux ordinateurs signalent quand un pare-feu peut gêner. Depuis la plupart des
+  autres réseaux, le code suffit. Pour utiliser d'autres ordinateurs, celui-ci a besoin de la licence commerciale : une
+  seule suffit pour autant d'ordinateurs que vous voulez, et ceux qui aident n'en ont pas besoin. Une deuxième carte
+  graphique n'a pas besoin de licence.
 * **L'aide d'un ordinateur sans écran :** `mimvox-server receive` fait la même chose sur un serveur, tout comme l'image
   Docker.
 * **Un modèle qui n'a pas démarré n'est plus dit non installé:** quand OmniVoice était installé mais ne se chargeait
@@ -175,6 +178,9 @@
   que Mimvox avait trouvé qui parle dans un livre, pendant que les modèles vocaux se rechargeaient, laissait la voix
   arrêtée jusqu'au redémarrage de Mimvox. Les modèles finissent maintenant de se charger, et la pause et l'annulation
   prennent effet aussitôt.
+* **Un livre annulé est compté à nouveau :** après **Annuler**, l'audio supprimé des chapitres inachevés comptait encore
+  quand le livre était relu ; sa durée et le temps restant affichés étaient donc trop longs. Seul l'audio qui existe
+  compte désormais.
 * **Les chapitres lus plus tard gardent l'ordre du livre :** quand un livre était commencé avec des chapitres non
   cochés, lus ensuite, le M4B pouvait avoir ses chapitres dans le mauvais ordre, et un chapitre lu plus tard pouvait
   remplacer le fichier d'un autre portant le même titre. Le fichier d'un chapitre porte maintenant dès le début son
@@ -236,6 +242,11 @@
   n’était plus accessible dans l’application, et il fallait relire chaque chapitre séparément. Relire des chapitres ne
   les fait plus perdre quand une voix du livre a été supprimée ou ne peut pas être utilisée : Mimvox le vérifie d’abord
   et garde les anciens fichiers.
+* **Un ordinateur qui aide dit ce qu’il fait :** sa fenêtre montre combien de parole il a créée pour l’autre ordinateur
+  et à quelle vitesse, et dit quand il prépare le modèle de voix ou attend la partie suivante.
+* **Un livre ne lit que les chapitres cochés :** décochez des chapitres d'un livre en pause et la lecture continue sans
+  eux ; la progression, la durée et le temps restant ne comptent que les chapitres cochés. Pendant la lecture, l'écran
+  du livre montre ce que fait chaque ordinateur, combien de parole il a créé et à quelle vitesse.
 
 ## 0.13.3
 

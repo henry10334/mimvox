@@ -463,7 +463,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Number of chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "chapters_done": {
             "type": "integer",
@@ -475,6 +475,10 @@
               "null"
             ],
             "description": "Index of the current chapter"
+          },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
           },
           "folder": {
             "type": "string",
@@ -562,12 +566,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -750,6 +761,10 @@
                     "done"
                   ]
                 },
+                "skipped": {
+                  "type": "boolean",
+                  "description": "Left out for now by skip of book.resume"
+                },
                 "segment": {
                   "type": "integer",
                   "description": "Segments done"
@@ -899,7 +914,7 @@
                 },
                 "chapters": {
                   "type": "integer",
-                  "description": "Number of chapters"
+                  "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
                 },
                 "chapters_done": {
                   "type": "integer",
@@ -911,6 +926,10 @@
                     "null"
                   ],
                   "description": "Index of the current chapter"
+                },
+                "place": {
+                  "type": "integer",
+                  "description": "Which of the chapters to read the current one is, from 1"
                 },
                 "folder": {
                   "type": "string",
@@ -998,12 +1017,19 @@
                   ],
                   "description": "elapsed_s / audio_s"
                 },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+                },
                 "eta_s": {
                   "type": [
                     "number",
                     "null"
                   ],
-                  "description": "Time left at the measured pace; null until the first segment"
+                  "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
                 },
                 "est_audio_s": {
                   "type": [
@@ -1131,6 +1157,14 @@
             "minimum": 1,
             "maximum": 99999,
             "description": "How many chapters the source has now, read or not"
+          },
+          "skip": {
+            "type": "array",
+            "description": "As for book.resume; chapters to read again are not left out",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "voice_id": {
             "type": "string",
@@ -1305,7 +1339,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Number of chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "chapters_done": {
             "type": "integer",
@@ -1317,6 +1351,10 @@
               "null"
             ],
             "description": "Index of the current chapter"
+          },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
           },
           "folder": {
             "type": "string",
@@ -1404,12 +1442,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -1592,6 +1637,10 @@
                     "done"
                   ]
                 },
+                "skipped": {
+                  "type": "boolean",
+                  "description": "Left out for now by skip of book.resume"
+                },
                 "segment": {
                   "type": "integer",
                   "description": "Segments done"
@@ -1702,6 +1751,14 @@
             "minimum": 1,
             "maximum": 99999,
             "description": "How many chapters the source has now, read or not"
+          },
+          "skip": {
+            "type": "array",
+            "description": "As for book.resume; the indexes of the chapters the book has already",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "voice_id": {
             "type": "string",
@@ -1870,7 +1927,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Number of chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "chapters_done": {
             "type": "integer",
@@ -1882,6 +1939,10 @@
               "null"
             ],
             "description": "Index of the current chapter"
+          },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
           },
           "folder": {
             "type": "string",
@@ -1969,12 +2030,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -2157,6 +2225,10 @@
                     "done"
                   ]
                 },
+                "skipped": {
+                  "type": "boolean",
+                  "description": "Left out for now by skip of book.resume"
+                },
                 "segment": {
                   "type": "integer",
                   "description": "Segments done"
@@ -2315,7 +2387,7 @@
     {
       "name": "book.resume",
       "summary": "Resume a paused, failed or cancelled book",
-      "description": "Continues a paused, error, cancelled or new book from the next unfinished segment, with its settings or the ones given here. When only the M4B is missing it makes that, without a voice and without the accent and reference fields; Commercial mode still refuses the model and the voices of the book as for a reading: a named model with reason commercial, auto without a reason when no allowed model speaks the language. For a finished book these are the model and voices it has, whatever voice the request names. A refused request leaves the settings as they were. bad_request for a finished book, unless its M4B is asked for and is not there; busy while a generation runs; not_ready when it must first find who speaks and Character voices are not installed. A book started in the other mode is bad_request with reason personal_book or commercial_book. In Commercial mode a voice for non-commercial use is bad_request with reason personal_voice, and one whose origin is not known with reason voice_origin_unknown and its id as detail: answer with voices.rename and designed_by.",
+      "description": "Continues a paused, error, cancelled or new book from the next unfinished segment, with its settings or the ones given here. When only the M4B is missing it makes that, without a voice and without the accent and reference fields; Commercial mode still refuses the model and the voices of the book as for a reading: a named model with reason commercial, auto without a reason when no allowed model speaks the language. For a finished book these are the model and voices it has, whatever voice the request names. A refused request leaves the settings as they were. bad_request for a finished book, unless skip leaves a chapter to read or its M4B is asked for and is not there; bad_request too when skip leaves out every chapter; busy while a generation runs; not_ready when it must first find who speaks and Character voices are not installed. A book started in the other mode is bad_request with reason personal_book or commercial_book. In Commercial mode a voice for non-commercial use is bad_request with reason personal_voice, and one whose origin is not known with reason voice_origin_unknown and its id as detail: answer with voices.rename and designed_by.",
       "job": true,
       "events": [
         "book.progress",
@@ -2351,6 +2423,14 @@
             "minimum": 1,
             "maximum": 99999,
             "description": "How many chapters the source has now, read or not"
+          },
+          "skip": {
+            "type": "array",
+            "description": "Indexes of the chapters not to read now; a chapter that is read is ignored. The book is done once the others are read. Kept until another list comes, so a request without it leaves out the same ones, and [] reads every chapter; a finished book goes on with a chapter that is not in the list any more",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "voice_id": {
             "type": "string",
@@ -2457,7 +2537,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Number of chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "words": {
             "type": "integer",
@@ -9736,7 +9816,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "Its address without the code",
+                  "description": "Its address without the code; empty when only the code was given",
                   "examples": [
                     "mimvox://192.168.1.20:7862",
                     "mimvox-card://1"
@@ -9744,7 +9824,7 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host"
+                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host; empty when none is known"
                 },
                 "on": {
                   "type": "boolean",
@@ -9759,12 +9839,14 @@
                     "string",
                     "null"
                   ],
-                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
+                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), no_way (it is on, and the two networks let no direct connection through), no_server (the server that joins two networks does not answer), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
                   "enum": [
                     "unreachable",
                     "closed",
                     "firewall",
                     "silent",
+                    "no_way",
+                    "no_server",
                     "not_allowed",
                     "refused",
                     "protocol",
@@ -9833,6 +9915,53 @@
                 "speech_s": {
                   "type": "number",
                   "description": "Seconds of speech in those blocks"
+                },
+                "trained_voices": {
+                  "type": "boolean",
+                  "description": "A trained voice may be sent there, so that it also gives the speech the sound of that voice; always true for a second card of this computer"
+                },
+                "converting": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Whether it gives speech the sound of a trained voice. ready; sending: a voice is on its way there; missing: it has no Voice training part; old: its Mimvox is an older one; memory and failed: it could not and is asked again after some minutes; no_accent: this work has a native accent, and it has no Native accent part or its Mimvox is an older one; null while it is not connected. In every case but ready this computer does it",
+                  "enum": [
+                    "ready",
+                    "sending",
+                    "missing",
+                    "old",
+                    "memory",
+                    "failed",
+                    "no_accent",
+                    null
+                  ]
+                },
+                "doing": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                  "enum": [
+                    "speech",
+                    "voice",
+                    "loading",
+                    "waiting",
+                    "own",
+                    null
+                  ]
+                },
+                "made_s": {
+                  "type": "number",
+                  "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+                },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
                 }
               },
               "required": [
@@ -9848,7 +9977,12 @@
                 "models",
                 "busy",
                 "blocks",
-                "speech_s"
+                "speech_s",
+                "trained_voices",
+                "converting",
+                "doing",
+                "made_s",
+                "speed"
               ]
             }
           },
@@ -9875,18 +10009,56 @@
                 "name"
               ]
             }
+          },
+          "here": {
+            "type": "object",
+            "description": "This computer's own part, as for a receiver",
+            "properties": {
+              "doing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                "enum": [
+                  "speech",
+                  "voice",
+                  "loading",
+                  "waiting",
+                  "own",
+                  null
+                ]
+              },
+              "made_s": {
+                "type": "number",
+                "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+              },
+              "speed": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
+              }
+            },
+            "required": [
+              "doing",
+              "made_s",
+              "speed"
+            ]
           }
         },
         "required": [
           "receivers",
-          "cards"
+          "cards",
+          "here"
         ]
       }
     },
     {
       "name": "receivers.add",
       "summary": "Add a receiver",
-      "description": "Keeps the receiver, turned on, and answers at once; it connects in the background, and the receivers event says how that went. One with the same host and port is not added twice: it gets the new code and keeps its id and name. bad_request with reason address for a text that is not a receiver's address, with reason needs_licence for another computer in Personal mode.",
+      "description": "Keeps the receiver, turned on, and answers at once; it connects in the background, and the receivers event says how that went. One with the same host and port is not added twice: it gets the new code and keeps its id and name; nor is one known by its code alone. bad_request with reason address for a text that is not a receiver's address, with reason needs_licence for another computer in Personal mode.",
       "job": false,
       "events": [
         "receivers"
@@ -9896,7 +10068,7 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "The line the receiver shows, mimvox://<host>:<port>/<code>, or mimvox-card://<n> for graphics card n of this computer"
+            "description": "The line the receiver shows, mimvox://<host>:<port>/<code>, its code alone, or mimvox-card://<n> for graphics card n of this computer"
           }
         },
         "required": [
@@ -9919,7 +10091,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "Its address without the code",
+                  "description": "Its address without the code; empty when only the code was given",
                   "examples": [
                     "mimvox://192.168.1.20:7862",
                     "mimvox-card://1"
@@ -9927,7 +10099,7 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host"
+                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host; empty when none is known"
                 },
                 "on": {
                   "type": "boolean",
@@ -9942,12 +10114,14 @@
                     "string",
                     "null"
                   ],
-                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
+                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), no_way (it is on, and the two networks let no direct connection through), no_server (the server that joins two networks does not answer), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
                   "enum": [
                     "unreachable",
                     "closed",
                     "firewall",
                     "silent",
+                    "no_way",
+                    "no_server",
                     "not_allowed",
                     "refused",
                     "protocol",
@@ -10016,6 +10190,53 @@
                 "speech_s": {
                   "type": "number",
                   "description": "Seconds of speech in those blocks"
+                },
+                "trained_voices": {
+                  "type": "boolean",
+                  "description": "A trained voice may be sent there, so that it also gives the speech the sound of that voice; always true for a second card of this computer"
+                },
+                "converting": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Whether it gives speech the sound of a trained voice. ready; sending: a voice is on its way there; missing: it has no Voice training part; old: its Mimvox is an older one; memory and failed: it could not and is asked again after some minutes; no_accent: this work has a native accent, and it has no Native accent part or its Mimvox is an older one; null while it is not connected. In every case but ready this computer does it",
+                  "enum": [
+                    "ready",
+                    "sending",
+                    "missing",
+                    "old",
+                    "memory",
+                    "failed",
+                    "no_accent",
+                    null
+                  ]
+                },
+                "doing": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                  "enum": [
+                    "speech",
+                    "voice",
+                    "loading",
+                    "waiting",
+                    "own",
+                    null
+                  ]
+                },
+                "made_s": {
+                  "type": "number",
+                  "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+                },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
                 }
               },
               "required": [
@@ -10031,7 +10252,12 @@
                 "models",
                 "busy",
                 "blocks",
-                "speech_s"
+                "speech_s",
+                "trained_voices",
+                "converting",
+                "doing",
+                "made_s",
+                "speed"
               ]
             }
           },
@@ -10058,17 +10284,55 @@
                 "name"
               ]
             }
+          },
+          "here": {
+            "type": "object",
+            "description": "This computer's own part, as for a receiver",
+            "properties": {
+              "doing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                "enum": [
+                  "speech",
+                  "voice",
+                  "loading",
+                  "waiting",
+                  "own",
+                  null
+                ]
+              },
+              "made_s": {
+                "type": "number",
+                "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+              },
+              "speed": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
+              }
+            },
+            "required": [
+              "doing",
+              "made_s",
+              "speed"
+            ]
           }
         },
         "required": [
           "receivers",
-          "cards"
+          "cards",
+          "here"
         ]
       }
     },
     {
       "name": "receivers.set",
-      "summary": "Turn a receiver on or off, or name it",
+      "summary": "Turn a receiver on or off, name it, or choose whether it gets trained voices",
       "description": "A receiver that is turned off is disconnected and stays in the list; a block it was making is made elsewhere. bad_request with reason needs_licence when another computer is turned on in Personal mode. not_found for an unknown id.",
       "job": false,
       "events": [
@@ -10088,6 +10352,10 @@
           "name": {
             "type": "string",
             "description": "New name; empty goes back to the receiver's own"
+          },
+          "trained_voices": {
+            "type": "boolean",
+            "description": "true lets trained voices be sent there while it helps; false deletes those it has and leaves the conversion to this computer, from the next block on"
           }
         },
         "required": [
@@ -10110,7 +10378,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "Its address without the code",
+                  "description": "Its address without the code; empty when only the code was given",
                   "examples": [
                     "mimvox://192.168.1.20:7862",
                     "mimvox-card://1"
@@ -10118,7 +10386,7 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host"
+                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host; empty when none is known"
                 },
                 "on": {
                   "type": "boolean",
@@ -10133,12 +10401,14 @@
                     "string",
                     "null"
                   ],
-                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
+                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), no_way (it is on, and the two networks let no direct connection through), no_server (the server that joins two networks does not answer), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
                   "enum": [
                     "unreachable",
                     "closed",
                     "firewall",
                     "silent",
+                    "no_way",
+                    "no_server",
                     "not_allowed",
                     "refused",
                     "protocol",
@@ -10207,6 +10477,53 @@
                 "speech_s": {
                   "type": "number",
                   "description": "Seconds of speech in those blocks"
+                },
+                "trained_voices": {
+                  "type": "boolean",
+                  "description": "A trained voice may be sent there, so that it also gives the speech the sound of that voice; always true for a second card of this computer"
+                },
+                "converting": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Whether it gives speech the sound of a trained voice. ready; sending: a voice is on its way there; missing: it has no Voice training part; old: its Mimvox is an older one; memory and failed: it could not and is asked again after some minutes; no_accent: this work has a native accent, and it has no Native accent part or its Mimvox is an older one; null while it is not connected. In every case but ready this computer does it",
+                  "enum": [
+                    "ready",
+                    "sending",
+                    "missing",
+                    "old",
+                    "memory",
+                    "failed",
+                    "no_accent",
+                    null
+                  ]
+                },
+                "doing": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                  "enum": [
+                    "speech",
+                    "voice",
+                    "loading",
+                    "waiting",
+                    "own",
+                    null
+                  ]
+                },
+                "made_s": {
+                  "type": "number",
+                  "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+                },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
                 }
               },
               "required": [
@@ -10222,7 +10539,12 @@
                 "models",
                 "busy",
                 "blocks",
-                "speech_s"
+                "speech_s",
+                "trained_voices",
+                "converting",
+                "doing",
+                "made_s",
+                "speed"
               ]
             }
           },
@@ -10249,11 +10571,49 @@
                 "name"
               ]
             }
+          },
+          "here": {
+            "type": "object",
+            "description": "This computer's own part, as for a receiver",
+            "properties": {
+              "doing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                "enum": [
+                  "speech",
+                  "voice",
+                  "loading",
+                  "waiting",
+                  "own",
+                  null
+                ]
+              },
+              "made_s": {
+                "type": "number",
+                "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+              },
+              "speed": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
+              }
+            },
+            "required": [
+              "doing",
+              "made_s",
+              "speed"
+            ]
           }
         },
         "required": [
           "receivers",
-          "cards"
+          "cards",
+          "here"
         ]
       }
     },
@@ -10293,7 +10653,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "Its address without the code",
+                  "description": "Its address without the code; empty when only the code was given",
                   "examples": [
                     "mimvox://192.168.1.20:7862",
                     "mimvox-card://1"
@@ -10301,7 +10661,7 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host"
+                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host; empty when none is known"
                 },
                 "on": {
                   "type": "boolean",
@@ -10316,12 +10676,14 @@
                     "string",
                     "null"
                   ],
-                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
+                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), no_way (it is on, and the two networks let no direct connection through), no_server (the server that joins two networks does not answer), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
                   "enum": [
                     "unreachable",
                     "closed",
                     "firewall",
                     "silent",
+                    "no_way",
+                    "no_server",
                     "not_allowed",
                     "refused",
                     "protocol",
@@ -10390,6 +10752,53 @@
                 "speech_s": {
                   "type": "number",
                   "description": "Seconds of speech in those blocks"
+                },
+                "trained_voices": {
+                  "type": "boolean",
+                  "description": "A trained voice may be sent there, so that it also gives the speech the sound of that voice; always true for a second card of this computer"
+                },
+                "converting": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Whether it gives speech the sound of a trained voice. ready; sending: a voice is on its way there; missing: it has no Voice training part; old: its Mimvox is an older one; memory and failed: it could not and is asked again after some minutes; no_accent: this work has a native accent, and it has no Native accent part or its Mimvox is an older one; null while it is not connected. In every case but ready this computer does it",
+                  "enum": [
+                    "ready",
+                    "sending",
+                    "missing",
+                    "old",
+                    "memory",
+                    "failed",
+                    "no_accent",
+                    null
+                  ]
+                },
+                "doing": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                  "enum": [
+                    "speech",
+                    "voice",
+                    "loading",
+                    "waiting",
+                    "own",
+                    null
+                  ]
+                },
+                "made_s": {
+                  "type": "number",
+                  "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+                },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
                 }
               },
               "required": [
@@ -10405,7 +10814,12 @@
                 "models",
                 "busy",
                 "blocks",
-                "speech_s"
+                "speech_s",
+                "trained_voices",
+                "converting",
+                "doing",
+                "made_s",
+                "speed"
               ]
             }
           },
@@ -10432,11 +10846,49 @@
                 "name"
               ]
             }
+          },
+          "here": {
+            "type": "object",
+            "description": "This computer's own part, as for a receiver",
+            "properties": {
+              "doing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                "enum": [
+                  "speech",
+                  "voice",
+                  "loading",
+                  "waiting",
+                  "own",
+                  null
+                ]
+              },
+              "made_s": {
+                "type": "number",
+                "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+              },
+              "speed": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
+              }
+            },
+            "required": [
+              "doing",
+              "made_s",
+              "speed"
+            ]
           }
         },
         "required": [
           "receivers",
-          "cards"
+          "cards",
+          "here"
         ]
       }
     },
@@ -10522,6 +10974,29 @@
           "out": {
             "type": "string",
             "description": "Absolute path of the WAV to write"
+          },
+          "convert": {
+            "type": "object",
+            "description": "Give the speech the sound of a trained voice of the host as well",
+            "properties": {
+              "voice": {
+                "type": "string",
+                "description": "Absolute path of the voice as the host sent it: numbers and settings, no pickle"
+              },
+              "index_rate": {
+                "type": "number",
+                "description": "How far the speech is drawn to the recordings, 0 to 1",
+                "default": 1
+              },
+              "pitch": {
+                "type": "integer",
+                "description": "Semitones",
+                "default": 0
+              }
+            },
+            "required": [
+              "voice"
+            ]
           }
         },
         "required": [
@@ -10551,6 +11026,19 @@
           "device": {
             "type": "string",
             "description": "Device the model ran on"
+          },
+          "converted": {
+            "type": "boolean",
+            "description": "With convert only: false when the WAV has the sound of the clip and not of the trained voice"
+          },
+          "trouble": {
+            "type": "string",
+            "description": "Why the host had better convert by itself: no such voice here, too little memory for both models, or another failure",
+            "enum": [
+              "voice",
+              "memory",
+              "failed"
+            ]
           }
         },
         "required": [
@@ -10559,6 +11047,21 @@
           "elapsed_s",
           "device"
         ]
+      }
+    },
+    {
+      "name": "block.forget",
+      "summary": "Forget the trained voices of the host",
+      "description": "For the listener of a receiver only. The model that converts drops a voice that came from a host.",
+      "job": false,
+      "internal": true,
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {}
       }
     },
     {
@@ -10634,12 +11137,30 @@
           "busy": {
             "type": "boolean",
             "description": "The engine generates speech itself or makes a block"
+          },
+          "converts": {
+            "type": "string",
+            "description": "Whether it can give speech the sound of a trained voice of the host: missing without the Voice training part",
+            "enum": [
+              "ready",
+              "missing"
+            ]
+          },
+          "accents": {
+            "type": "string",
+            "description": "Whether it can give speech with a native accent the voice of the host: missing without the converter's model",
+            "enum": [
+              "ready",
+              "missing"
+            ]
           }
         },
         "required": [
           "device",
           "models",
-          "busy"
+          "busy",
+          "converts",
+          "accents"
         ]
       }
     },
@@ -10801,7 +11322,7 @@
     {
       "name": "receivers",
       "job": false,
-      "description": "Sent whenever a receiver was added, changed or removed, or its connection or state changed: the list of receivers.list.",
+      "description": "Sent whenever a receiver was added, changed or removed, or its connection or state changed, and while speech is made, at most once a second: the list of receivers.list.",
       "data": {
         "type": "object",
         "properties": {
@@ -10818,7 +11339,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "Its address without the code",
+                  "description": "Its address without the code; empty when only the code was given",
                   "examples": [
                     "mimvox://192.168.1.20:7862",
                     "mimvox-card://1"
@@ -10826,7 +11347,7 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host"
+                  "description": "The name given with receivers.set, else the one the receiver gives itself, else its host; empty when none is known"
                 },
                 "on": {
                   "type": "boolean",
@@ -10841,12 +11362,14 @@
                     "string",
                     "null"
                   ],
-                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
+                  "description": "Why it is not connected: unreachable (that computer is off, asleep or in another network), closed (it is on, but no Mimvox waits for work there), firewall (it is on and gives no answer: a firewall is in the way, or on Windows no Mimvox waits there), silent (no answer from outside this network: off, or a firewall), no_way (it is on, and the two networks let no direct connection through), no_server (the server that joins two networks does not answer), not_allowed (this computer does not let Mimvox reach it), refused (the code is not the receiver's), protocol (its version of Mimvox does not fit this one), busy (it works for another computer), lost (the connection broke), needs_licence (another computer is turned on, but this one runs in Personal mode); null while connected, turned off or before the first try",
                   "enum": [
                     "unreachable",
                     "closed",
                     "firewall",
                     "silent",
+                    "no_way",
+                    "no_server",
                     "not_allowed",
                     "refused",
                     "protocol",
@@ -10915,6 +11438,53 @@
                 "speech_s": {
                   "type": "number",
                   "description": "Seconds of speech in those blocks"
+                },
+                "trained_voices": {
+                  "type": "boolean",
+                  "description": "A trained voice may be sent there, so that it also gives the speech the sound of that voice; always true for a second card of this computer"
+                },
+                "converting": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Whether it gives speech the sound of a trained voice. ready; sending: a voice is on its way there; missing: it has no Voice training part; old: its Mimvox is an older one; memory and failed: it could not and is asked again after some minutes; no_accent: this work has a native accent, and it has no Native accent part or its Mimvox is an older one; null while it is not connected. In every case but ready this computer does it",
+                  "enum": [
+                    "ready",
+                    "sending",
+                    "missing",
+                    "old",
+                    "memory",
+                    "failed",
+                    "no_accent",
+                    null
+                  ]
+                },
+                "doing": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                  "enum": [
+                    "speech",
+                    "voice",
+                    "loading",
+                    "waiting",
+                    "own",
+                    null
+                  ]
+                },
+                "made_s": {
+                  "type": "number",
+                  "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+                },
+                "speed": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
                 }
               },
               "required": [
@@ -10930,7 +11500,12 @@
                 "models",
                 "busy",
                 "blocks",
-                "speech_s"
+                "speech_s",
+                "trained_voices",
+                "converting",
+                "doing",
+                "made_s",
+                "speed"
               ]
             }
           },
@@ -10957,11 +11532,49 @@
                 "name"
               ]
             }
+          },
+          "here": {
+            "type": "object",
+            "description": "This computer's own part, as for a receiver",
+            "properties": {
+              "doing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it does now: speech, voice (gives speech the sound of the voice; this computer only), loading the model, waiting, own (work of its own); null while it is not connected",
+                "enum": [
+                  "speech",
+                  "voice",
+                  "loading",
+                  "waiting",
+                  "own",
+                  null
+                ]
+              },
+              "made_s": {
+                "type": "number",
+                "description": "Seconds of speech it made for the book, text or dub of now; for a book over its pauses"
+              },
+              "speed": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds of speech it makes in a second, over its last blocks; while a book is read, what it adds to the book, waits included. Null until it is known"
+              }
+            },
+            "required": [
+              "doing",
+              "made_s",
+              "speed"
+            ]
           }
         },
         "required": [
           "receivers",
-          "cards"
+          "cards",
+          "here"
         ]
       }
     },
@@ -11007,12 +11620,30 @@
           "busy": {
             "type": "boolean",
             "description": "The engine generates speech itself or makes a block"
+          },
+          "converts": {
+            "type": "string",
+            "description": "Whether it can give speech the sound of a trained voice of the host: missing without the Voice training part",
+            "enum": [
+              "ready",
+              "missing"
+            ]
+          },
+          "accents": {
+            "type": "string",
+            "description": "Whether it can give speech with a native accent the voice of the host: missing without the converter's model",
+            "enum": [
+              "ready",
+              "missing"
+            ]
           }
         },
         "required": [
           "device",
           "models",
-          "busy"
+          "busy",
+          "converts",
+          "accents"
         ]
       }
     },
@@ -11938,9 +12569,13 @@
             "type": "integer",
             "description": "Current chapter index"
           },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
+          },
           "chapters": {
             "type": "integer",
-            "description": "Chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "title": {
             "type": "string",
@@ -11977,12 +12612,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -12031,6 +12673,7 @@
         "required": [
           "id",
           "chapter",
+          "place",
           "chapters",
           "percent"
         ]
@@ -12106,12 +12749,19 @@
             ],
             "description": "Real-time factor of this chapter"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -12164,7 +12814,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "retries": {
             "type": "integer",
@@ -12197,12 +12847,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [
@@ -12368,7 +13025,7 @@
           },
           "chapters": {
             "type": "integer",
-            "description": "Number of chapters"
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
           },
           "chapters_done": {
             "type": "integer",
@@ -12380,6 +13037,10 @@
               "null"
             ],
             "description": "Index of the current chapter"
+          },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
           },
           "folder": {
             "type": "string",
@@ -12460,12 +13121,19 @@
             ],
             "description": "elapsed_s / audio_s"
           },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
           "eta_s": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Time left at the measured pace; null until the first segment"
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
           },
           "est_audio_s": {
             "type": [

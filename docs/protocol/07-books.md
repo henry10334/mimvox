@@ -146,7 +146,22 @@ only shows it.
   from the next paragraph or change of voice on; what is spoken keeps its sound.
 - `book.resume` goes on from the next unfinished segment (see [Resume](#resume-what-is-on-disk)); a chapter whose segments were
   all made before the stop but whose file was not written is finished first (`book.chapter`).
-- When every chapter is done, `book.resume` only makes the M4B and finishes the book. It needs no voice then, and its
+- `skip` of `book.resume`, `book.add` and `book.reread`: the indexes of the chapters not to read now. Indexes never
+  change, and a chapter that is read is ignored in it. The book keeps the list (`skipped` in `book.json`) until another
+  one comes; a chapter added later is not in it, and one read again leaves it. `chapters`, `place`, `percent`, `eta_s`,
+  `est_audio_s` and `audio_s` cover the other chapters only, and the book is `done`, with its M4B, once those are read. A
+  `done` book goes on when a new list leaves a chapter to read. A half-read chapter in the list keeps its part, also
+  after `book.cancel`.
+- `reading`, in the summary, `book.progress`, `book.chapter`, `book.done` and the answer of `book.resume`: the same
+  figures without the chapters read before this reading: `{"indexes","chapters","chapters_done","place","percent",
+  "audio_s","elapsed_s","rtf","speed","eta_s","est_audio_s","chars","chars_done"}`. A reading goes on over a pause and
+  ends with `done` or `book.cancel`; `state.json` keeps its chapters as `reading`. Before one begins these are the
+  chapters it is to read.
+- `speed`: seconds of audio made in a second now, the sum of the `speed` of the computers that work on the book
+  ([11](11-receivers.md)): one that comes or goes changes it, and `eta_s`, at once. What each can do is kept while others
+  come and go and over a pause; another model or `quality` begins anew. Both are null while no computer that works on the
+  book has made a segment. `rtf` is the average since the book was begun.
+- When every chapter to read is done, `book.resume` only makes the M4B and finishes the book. It needs no voice then, and its
   answer and `book.done` have no accent or reference fields. In Commercial mode the book's model and voices are refused
   as for a reading. It also takes a `done` book whose `m4b` is set and `null` in its summary (the M4B could not be made).
   For a `done` book Commercial mode checks the model and voices the book has, before any the request names: another voice
@@ -238,10 +253,11 @@ How a book with `voices` is read (`cast.py`):
   `stats/<NNN>.json` and `segments/<NNN>.json`, then the work files go. A chapter that starts again (`book.reread`,
   `book.cancel` of an unfinished one) loses its `segments/<NNN>.json`.
 - `<data>/books/<id>/book.json`: `{"id","title","source","format","created","folder","settings":{...},"licence","words","ref"?,
-  "chapters":[{"title","text","words","file","chars"}]}`; `state.json`: `{"status","current","audio_s","elapsed_s",
+  "chapters":[{"title","text","words","file","chars"}],"skipped"?}`; `state.json`: `{"status","current",
   "chapters":[{"status","segment","segments","bytes","chars_done","chars_spoken","audio_s","elapsed_s","path","duration_s",
   "level","segments_path"}],
-  "m4b","error","updated"}`.
+  "m4b","error","updated","reading"?,"made_by"?,"speeds"?}`. `made_by`: seconds of speech of the reading by receiver id, `here` for
+  this computer. `speeds`: how fast each of them is.
 
 ## Output files
 `<data>/outputs/books/<book title>/<NN> - <chapter title>.<ext>` (`NN` is the chapter's `number`, three digits when the
@@ -259,7 +275,9 @@ segments, when read, have `kind: "title"`; a title read as one segment has the c
 **App side (Speak, Book mode):** the Text / Book switch at the top right of Speak's left panel. Book mode shows the
 file (name, format, detected language, encoding), the totals (chapters, words, about how long the audio is and how long
 it takes to make), the chapter list with include boxes, click-to-rename titles and split / join buttons, and **Read the
-book**. While it reads: chapter k of n, percent, audio made, time left, the real-time factor, and per chapter done
+book**. A read chapter shows its real length, the others an estimate that follows how the read ones came out. While it
+reads: chapter k of n (the ticked and read ones), percent, audio made, time left, the speed of now, what each computer
+does for it when others help (see [Receivers](11-receivers.md#methods-and-events-of-a-host)), and per chapter done
 (with a play button through the player bar) / in progress (part i of n) / waiting; **Pause**, **Cancel**, **Resume**
 and **Open folder**. The right column keeps the Style panel (the voice settings; Expressiveness has its own value for
 books, default 0.60, `book_expressiveness` in settings.json) and shows **Output**: the shared "Save as" format chip,

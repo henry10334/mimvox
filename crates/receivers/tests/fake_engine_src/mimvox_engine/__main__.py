@@ -1,5 +1,6 @@
 """An engine that makes blocks without a model: the result is the reference clip and the text behind it. A text of
-``wait`` is answered only once it is cancelled, ``crash`` ends the engine. ``<data>/asked`` has every request."""
+``wait`` is answered only once it is cancelled, ``load`` too, with the model loaded, ``crash`` ends the engine.
+``<data>/asked`` has every request."""
 
 import json
 import os
@@ -19,7 +20,7 @@ def main() -> int:
     shutil.rmtree(data / "tmp", ignore_errors=True)
     hello = {"version": "fake", "commercial": "--commercial" in args and not (data / "personal").is_file()}
     card = f"Fake card {os.environ.get('CUDA_VISIBLE_DEVICES', '')}".strip()
-    state = {"device": card, "models": [{"id": "chatterbox", "status": "idle"}], "busy": False}
+    state = {"device": card, "models": [{"id": "chatterbox", "status": "idle"}], "busy": False, "converts": "ready"}
     waiting = None
     send({"event": "ready", "job": None, "data": hello})
     for line in sys.stdin:
@@ -31,15 +32,29 @@ def main() -> int:
             text = params["text"]
             if text == "crash":
                 return 1
-            if text == "wait":
+            if text in ("wait", "load"):
                 waiting = rid
+                if text == "load":
+                    state["models"][0]["status"] = "ready"
+                    send({"event": "block.state", "job": None, "data": state})
                 send({"event": "test.waiting", "job": None, "data": {}})
             elif text == "bad":
                 send({"id": rid, "error": {"code": "bad_request", "message": "no", "reason": "language"}})
             else:
                 clip = Path(params["reference"]).read_bytes()
                 Path(params["out"]).write_bytes(clip + text.encode())
-                result = {"path": params["out"], "duration_s": 1.5, "elapsed_s": 0.5, "device": "Fake card"}
+                converted = {}
+                if convert := params.get("convert"):
+                    voice = Path(convert["voice"])
+                    Path(params["out"]).write_bytes(voice.read_bytes()[:5] + b" " + text.encode())
+                    converted = {"converted": True}
+                result = {
+                    "path": params["out"],
+                    "duration_s": 1.5,
+                    "elapsed_s": 0.5,
+                    "device": "Fake card",
+                    **converted,
+                }
                 send({"id": rid, "result": result})
         elif method == "block.cancel":
             send({"id": rid, "result": {}})

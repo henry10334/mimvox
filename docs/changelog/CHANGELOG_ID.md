@@ -142,11 +142,13 @@
   pria untuk wanita, menampilkan peringatan.
 * **Komputer lain dapat membantu:** Mimvox di komputer lain, atau kartu grafis kedua di komputer ini, dapat membuat
   ucapan untuk komputer ini, sehingga buku, sulih suara, atau teks panjang dikerjakan di beberapa sekaligus. Di komputer
-  lain itu, nyalakan **Bantu Mimvox lain**, lalu tempel alamat yang ditampilkannya di sini, di **Pengaturan** >
-  **Komputer lain**. Teks dan klip suara dikirim ke sana melalui koneksi terenkripsi. Jika komputer itu hilang,
-  pekerjaan berlanjut di sini. Kedua komputer memberi tahu jika firewall mungkin menghalangi. Untuk memakai komputer
-  lain, komputer ini memerlukan lisensi komersial: satu cukup untuk berapa pun jumlahnya, dan komputer yang membantu
-  tidak memerlukannya. Kartu grafis kedua tidak memerlukan lisensi.
+  lain itu, tekan **Beralih ke mode pembantu** di **Pengaturan** > **Komputer pembantu**, lalu tempel alamat yang
+  ditampilkannya di tempat yang sama di sini. Teks dan klip suara dikirim ke sana melalui koneksi terenkripsi. Dengan
+  modul **Pelatihan suara**, komputer itu juga memberi ucapan bunyi suara terlatih; suara itu lalu ikut dikirim ke sana,
+  tanpa rekamannya, kecuali Anda mematikannya. Jika komputer itu hilang, pekerjaan berlanjut di sini. Kedua komputer
+  memberi tahu jika firewall mungkin menghalangi. Dari sebagian besar jaringan lain, kodenya saja cukup. Untuk memakai
+  komputer lain, komputer ini memerlukan lisensi komersial: satu cukup untuk berapa pun jumlahnya, dan komputer yang
+  membantu tidak memerlukannya. Kartu grafis kedua tidak memerlukan lisensi.
 * **Bantuan dari komputer tanpa layar:** `mimvox-server receive` melakukan hal yang sama di server, begitu pula image
   Docker.
 * **Model yang tidak berjalan tidak lagi disebut belum terpasang:** saat OmniVoice sudah terpasang tetapi gagal dimuat,
@@ -164,6 +166,9 @@
 * **Suara berlanjut setelah Jeda atau Batal tepat sesudah pencarian:** **Jeda** atau **Batal** tepat setelah Mimvox
   menemukan siapa yang berbicara dalam buku, saat model suara dimuat kembali, membuat suara berhenti sampai Mimvox
   dimulai ulang. Kini model selesai dimuat, dan Jeda serta Batal langsung berlaku.
+* **Buku yang dibatalkan dihitung ulang:** setelah **Batal**, audio bab yang belum selesai dan sudah dihapus masih ikut
+  dihitung saat buku dibaca lagi, sehingga durasi dan sisa waktunya tampil terlalu lama. Kini hanya audio yang ada yang
+  dihitung.
 * **Bab yang dibacakan belakangan tetap sesuai urutan buku:** jika buku dimulai dengan beberapa bab tidak dicentang lalu
   bab itu dibacakan kemudian, urutan bab di M4B bisa salah, dan bab yang belakangan bisa menggantikan berkas bab lain
   dengan judul yang sama. Berkas bab kini memakai nomornya di buku sejak awal: buku berisi bab 3 dan 5 memiliki berkas
@@ -221,6 +226,12 @@
   ini tidak dapat dijangkau di aplikasi, dan setiap bab harus dibacakan ulang satu per satu. Membacakan ulang bab tidak
   lagi membuatnya hilang bila suara buku sudah dihapus atau tidak boleh dipakai: Mimvox kini memeriksanya lebih dulu dan
   menyimpan file lama.
+* **Komputer yang membantu memberi tahu apa yang dikerjakannya:** jendelanya menampilkan berapa banyak ucapan yang sudah
+  dibuat untuk komputer lain dan seberapa cepat, serta memberi tahu saat menyiapkan model suara atau menunggu bagian
+  berikutnya.
+* **Buku hanya membacakan bab yang dicentang:** hapus centang bab pada buku yang dijeda dan pembacaan berlanjut tanpa
+  bab itu; kemajuan, durasi, dan sisa waktu hanya menghitung bab yang dicentang. Selama dibacakan, layar buku
+  menampilkan apa yang dikerjakan tiap komputer, berapa banyak ucapan yang dibuatnya, dan seberapa cepat.
 
 ## 0.13.3
 

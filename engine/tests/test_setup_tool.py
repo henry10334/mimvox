@@ -12,6 +12,7 @@ import sys
 import tarfile
 import threading
 import time
+import tomllib
 import urllib.error
 import zipfile
 from pathlib import Path
@@ -1342,6 +1343,27 @@ def test_a_receiver_gets_no_speech_recognition(run_steps, capsys, monkeypatch, m
     assert s.component_gb()["speech"] == (3.0 if there else 1.0)
 
 
+def test_a_receiver_with_voice_training_gets_the_whole_converter(run_steps, capsys, monkeypatch):
+    s, run = run_steps
+    made = []
+    monkeypatch.setattr(s, "step_bytes", lambda step, _with_engine: 1_000_000_000)
+    monkeypatch.setattr(setup.Setup, "applio_source", lambda self: made.append("source"))
+    monkeypatch.setattr(setup.Setup, "applio_models", lambda self: made.append("models"))
+
+    def env(self):
+        self.rvc_python().parent.mkdir(parents=True)
+        self.rvc_python().write_bytes(b"")
+        made.append("env")
+
+    monkeypatch.setattr(setup.Setup, "applio_venv", env)
+    assert run("voxcpm,training", (), "--receiver") == 0
+    assert made == ["source", "env", "models"]
+    written = tomllib.loads(s.runtime_toml.read_text(encoding="utf-8"))
+    assert written["python"]["rvc"] == str(s.rvc_python())
+    assert written["paths"]["applio"] == str(s.applio)
+    assert written["setup"]["components"] == ["speech", "training", "voxcpm"]
+
+
 def _wrapped(cause):
     try:
         raise setup.SetupError("Downloading x failed; run setup again to resume.") from cause
@@ -1652,6 +1674,17 @@ def test_setup_started_through_a_link_to_the_checkout_runs(tmp_path):
     assert "Traceback" not in done.stderr
 
 
+# Setup moves nothing while an engine runs, and a test beside this one may have started one.
+NO_ENGINE_RUNS = """
+import runpy, sys
+del sys.argv[0]
+sys.path.insert(0, sys.argv[0].rpartition("/")[0])
+import move_runtime
+move_runtime.running_processes = lambda *_: []
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the engine's Python is a shell script here")
 @pytest.mark.parametrize("copy", [False, True], ids=["rename", "copy"])
 def test_the_app_moves_the_data_folder_python_keeps_its_cache_in(tmp_path, own_home, copy):
@@ -1671,7 +1704,7 @@ def test_the_app_moves_the_data_folder_python_keeps_its_cache_in(tmp_path, own_h
         MIMVOX_LANG="en",
     )
     done = subprocess.run(
-        [sys.executable, "-u", str(TOOLS / "setup.py"), "--move-to", str(new), "--yes"],
+        [sys.executable, "-u", "-c", NO_ENGINE_RUNS, str(TOOLS / "setup.py"), "--move-to", str(new), "--yes"],
         cwd=TOOLS.parents[1],
         env=env,
         capture_output=True,
