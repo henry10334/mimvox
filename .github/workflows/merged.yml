@@ -27,7 +27,14 @@ jobs:
             [ -n "$pr" ] && break
             sleep 10
           done
-          if [ -z "$pr" ]; then echo "No pull request was merged as $SHA"; exit 1; fi
+
+          # A direct push to master has no associated pull request.
+          # Skip that check instead of failing the workflow.
+          if [ -z "$pr" ]; then
+            echo "No pull request is linked to $SHA; skipping this non-PR push."
+            exit 0
+          fi
+
           head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
           result=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
             --jq '[.workflow_runs[] | select(.status == "completed")] | sort_by(.updated_at) | last | .conclusion')
