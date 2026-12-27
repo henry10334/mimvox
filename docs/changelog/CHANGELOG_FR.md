@@ -13,6 +13,10 @@
   chinois ou en japonais. Les deux sont maintenant corrects.
 * **Les nouvelles voix de l’API et de MCP apparaissent aussitôt :** une voix créée, renommée ou supprimée par un autre
   programme ne changeait dans le menu des voix qu’après l’ouverture de vos voix. Le menu suit désormais aussitôt.
+* **La file d'attente attend votre licence commerciale :** quand la licence avait été déplacée, avait pris fin ou ne
+  pouvait pas être confirmée, le reste de la file était créé pour un usage personnel uniquement. Désormais, ce que vous
+  avez ajouté en mode commercial attend, indique pourquoi sur sa ligne et se crée tout seul dès que le mode commercial
+  est réactivé ; tout le reste continue. Les tâches de l'API et des assistants IA font de même.
 * **Normox modifie aussi un texte saisi à nouveau :** avec **Pendant la saisie** sur **Remplacer**, les nombres d’un
   texte que vous aviez effacé puis saisi une seconde fois restaient tels quels. Ils sont désormais de nouveau remplacés.
 * **Réparer dans Réglages > Modules :** quand quelque chose ne fonctionne pas, un bouton reconstruit le moteur vocal et

@@ -12,6 +12,10 @@
   Mandarin atau Jepang. Kini keduanya benar.
 * **Suara baru dari API dan MCP langsung muncul:** suara yang dibuat, diganti namanya, atau dihapus oleh program lain
   baru berubah di menu suara setelah Anda membuka suara Anda. Kini menu itu langsung mengikuti.
+* **Antrean menunggu lisensi komersial Anda:** ketika lisensi dipindahkan, berakhir, atau tidak bisa dikonfirmasi, sisa
+  antrean dibuat hanya untuk penggunaan pribadi. Sekarang yang Anda tambahkan dalam mode Komersial menunggu, menampilkan
+  alasannya di barisnya, dan dibuat sendiri begitu mode Komersial aktif lagi; yang lain tetap berjalan. Tugas dari API
+  dan asisten AI juga begitu.
 * **Normox mengubah teks yang diketik lagi:** dengan **Saat mengetik** pada **Ganti**, angka dalam teks yang Anda hapus
   lalu ketik sekali lagi tetap seperti semula. Kini angka itu diganti lagi.
 * **Perbaiki di Pengaturan > Modul:** saat ada yang tidak berfungsi, satu tombol menyusun ulang mesin suara dan modul

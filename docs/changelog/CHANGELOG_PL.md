@@ -12,6 +12,10 @@
   japońsku. Teraz jedno i drugie działa poprawnie.
 * **Nowe głosy z API i MCP widać od razu:** głos utworzony, przemianowany lub usunięty przez inny program zmieniał się w
   menu głosów dopiero po otwarciu Twoich głosów. Teraz menu zmienia się od razu.
+* **Kolejka czeka na licencję komercyjną:** gdy licencja została przeniesiona, wygasła lub nie dało się jej potwierdzić,
+  reszta kolejki powstawała tylko do użytku osobistego. Teraz to, co dodano w trybie komercyjnym, czeka, podaje powód w
+  swoim wierszu i powstaje samo, gdy tryb komercyjny znów jest włączony; wszystko inne idzie dalej. Tak samo działają
+  zadania z API i od asystentów AI.
 * **Normox zmienia też tekst wpisany ponownie:** gdy opcja **Podczas pisania** była ustawiona na **Zamień**, liczby w
   tekście, który został usunięty i wpisany jeszcze raz, pozostawały bez zmian. Teraz znów są zamieniane.
 * **Napraw w Ustawienia > Moduły:** gdy coś nie działa, jeden przycisk składa silnik mowy i zainstalowane moduły od nowa

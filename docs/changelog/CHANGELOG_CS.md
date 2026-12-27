@@ -12,6 +12,9 @@
   teď správně.
 * **Nové hlasy z API a MCP se ukážou hned:** hlas, který jiný program vytvořil, přejmenoval nebo smazal, se v nabídce
   hlasů změnil, až když jste otevřeli své hlasy. Nabídka se teď mění hned.
+* **Fronta čeká na komerční licenci:** když byla licence přenesena, skončila nebo ji nešlo potvrdit, zbytek fronty se
+  vytvořil jen pro osobní použití. Teď to, co jste přidali v komerčním režimu, čeká, na řádku uvádí důvod a vytvoří se
+  samo, jakmile je komerční režim znovu zapnutý; vše ostatní pokračuje. Stejně se chovají úlohy z API a od AI asistentů.
 * **Normox změní i text napsaný znovu:** když byla volba **Při psaní** nastavená na **Nahradit**, čísla v textu, který
   jste smazali a napsali ještě jednou, zůstala beze změny. Teď se znovu nahradí.
 * **Oprava v Nastavení > Moduly:** když něco nefunguje, jedno tlačítko znovu sestaví hlasové jádro a nainstalované
