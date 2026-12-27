@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Unreleased
+
+* **Les nouvelles voix de l’API et de MCP apparaissent aussitôt :** une voix créée, renommée ou supprimée par un autre
+  programme ne changeait dans le menu des voix qu’après l’ouverture de vos voix. Le menu suit désormais aussitôt.
+* **Normox modifie aussi un texte saisi à nouveau :** avec **Pendant la saisie** sur **Remplacer**, les nombres d’un
+  texte que vous aviez effacé puis saisi une seconde fois restaient tels quels. Ils sont désormais de nouveau remplacés.
+
 ## 0.14.0
 
 * **Plus de faux « pas assez de mémoire vive libre » sous Linux :** un modèle était arrêté pendant son chargement quand
