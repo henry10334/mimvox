@@ -25,7 +25,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{Api, ApiError, waits_for_licence};
+use crate::api::{Api, ApiError};
 use crate::events::{Event, JobState, State, Tracker, end_missed, is_queued_id, progress_of};
 
 /// Audio larger than this is returned as a link only.
@@ -262,8 +262,8 @@ pub struct SpeakArgs {
     /// ISO 639-1 code of the text (en, uk, de, ...); default: the voice's language.
     #[serde(default)]
     pub language: Option<String>,
-    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots or qwen when installed (see list_models);
-    /// default: the engine's choice.
+    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots, qwen or zonos_small when installed (see
+    /// list_models); default: the engine's choice.
     #[serde(default)]
     pub model: Option<String>,
     /// Format of the saved file; default wav.
@@ -402,8 +402,8 @@ pub struct StartBookArgs {
     /// Ukrainian: exact word stress with HolosTTS when installed (default true); false reads it with the model.
     #[serde(default)]
     pub exact_stress: Option<bool>,
-    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots or qwen when installed (see list_models);
-    /// default: the engine's choice.
+    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots, qwen or zonos_small when installed (see
+    /// list_models); default: the engine's choice.
     #[serde(default)]
     pub model: Option<String>,
     /// Voice id or name that reads every male character's lines; voice then reads the narration. Needs the
@@ -723,8 +723,8 @@ pub struct DubVideoArgs {
     /// hy-mt3-7b (fewer mistranslations) or hy-mt3-1.8b (faster); default: the best installed.
     #[serde(default)]
     pub translator: Option<Translator>,
-    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots or qwen when installed (see list_models);
-    /// default: the engine's choice.
+    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots, qwen or zonos_small when installed (see
+    /// list_models); default: the engine's choice.
     #[serde(default)]
     pub model: Option<String>,
     #[serde(flatten)]
@@ -984,8 +984,8 @@ pub struct RespeakArgs {
     /// Format of the saved audio; default wav.
     #[serde(default)]
     pub format: Option<AudioFormat>,
-    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots or qwen when installed (see list_models);
-    /// default: the engine's choice.
+    /// Voice-cloning model: omnivoice, voxcpm, chatterbox, zonos, dots, qwen or zonos_small when installed (see
+    /// list_models); default: the engine's choice.
     #[serde(default)]
     pub model: Option<String>,
     #[serde(flatten)]
@@ -1411,8 +1411,8 @@ struct Place {
     ahead: Option<u64>,
     /// Nothing of the queue starts.
     held: bool,
-    /// It was asked for in Commercial mode, and the licence is not active now.
-    licence: bool,
+    /// What it waits for besides its turn: `licence` or `cloud`.
+    reason: Option<String>,
 }
 
 impl Place {
@@ -1423,9 +1423,15 @@ impl Place {
 
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let reason = self.reason.as_deref();
         match self {
             Self { ahead: None, .. } => write!(f, "it runs"),
-            Self { licence: true, .. } => write!(
+            _ if reason == Some("cloud") => write!(
+                f,
+                "it waits because the cloud is reading this book for the app: it is made once that has ended or the \
+                 user has cancelled it in the app"
+            ),
+            _ if reason.is_some() => write!(
                 f,
                 "it waits for the commercial licence, which is not active on this computer now: it was asked for in \
                  Commercial mode and is made once the user has turned that on again"
@@ -1674,9 +1680,9 @@ impl Mimvox {
             Ok(queue) => queue.find(job).map(|(ahead, item)| Place {
                 ahead: (item["state"] == "waiting").then_some(ahead as u64),
                 held: queue.paused,
-                licence: waits_for_licence(item),
+                reason: item["reason"].as_str().map(str::to_owned),
             }),
-            Err(_) => known.map(|s| Place { ahead: Some(s.ahead.unwrap_or(0)), held: false, licence: false }),
+            Err(_) => known.map(|s| Place { ahead: Some(s.ahead.unwrap_or(0)), held: false, reason: None }),
         }
     }
 
@@ -1689,7 +1695,7 @@ impl Mimvox {
         if let Some(place) = place.as_ref().filter(|p| p.waits()) {
             out["ahead"] = json!(place.ahead);
             out["queue_paused"] = json!(place.held);
-            put(&mut out, [("reason", place.licence.then(|| json!("licence")))]);
+            put(&mut out, [("reason", place.reason.as_ref().map(|reason| json!(reason)))]);
         }
         put(&mut out, [("started", self.events.job(job).and_then(|s| s.started))]);
         (out, place)
@@ -3264,8 +3270,7 @@ impl Mimvox {
     #[tool(
         description = "The latest known state of a background job (speech, book, training, Edit, a voice's \
                        sample): waiting (in the queue, with ahead: the jobs before it, and with reason licence when \
-                       it needs the commercial licence, which is not active now), running, done, paused or \
-                       error, with its latest progress, what its method answered when it started (started: a book's \
+                       it needs the commercial licence, which is not active now), running, done, paused or error, with its latest progress, what its method answered when it started (started: a book's \
                        id) and its result. Without job: the queue, oldest first, each job with its method, state and \
                        title, and paused (the user paused the queue in the app, so nothing starts).",
         annotations(read_only_hint = true)
@@ -3781,6 +3786,9 @@ mod tests {
         assert_eq!(path_of_uri("file:///x"), None);
     }
 
+    /// It has a use only once the cloud is open.
+    const CLOUD_ONLY: &str = "book.take";
+
     #[test]
     fn engine_call_names_every_method() {
         let table = concat!(env!("CARGO_MANIFEST_DIR"), "/../api/openapi/methods.json");
@@ -3792,11 +3800,11 @@ mod tests {
             .iter()
             .filter(|m| m["internal"] != true)
             .filter_map(|m| m["name"].as_str())
-            .filter(|name| !USER_ONLY.contains(name))
+            .filter(|name| !USER_ONLY.contains(name) && *name != CLOUD_ONLY)
             .filter(|name| !words.contains(name) && !name.strip_prefix("voices.").is_some_and(|n| words.contains(&n)))
             .collect();
         assert!(missing.is_empty(), "ENGINE_CALL does not name {missing:?}");
-        assert!(!USER_ONLY.iter().any(|name| words.contains(name)));
+        assert!(!USER_ONLY.iter().any(|name| words.contains(name)) && !words.contains(&CLOUD_ONLY));
     }
 
     #[test]

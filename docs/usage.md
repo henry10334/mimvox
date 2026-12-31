@@ -78,8 +78,8 @@ installed by the app itself on the first start, in its window; there is no scrip
 ![The welcome screen and the engine status](screenshots/usage-onboarding.png)
 
 1. **Engine and device** says *Runtime missing*.
-2. **What to install.** Choose the parts you want; everything is ticked at first, **Only what is required** keeps
-   the speech engine and one voice-cloning model, **Everything** ticks all again. At least one of the six
+2. **What to install.** Choose the parts you want; most are ticked at first, **Only what is required** keeps
+   the speech engine and one voice-cloning model, **Everything** ticks all but ZONOS3-Small. At least one of the seven
    voice-cloning models stays ticked; the languages Speak, Book and Edit offer are the ones the installed models speak:
 
    | Part | Size (about) | Gives you |
@@ -91,6 +91,7 @@ installed by the app itself on the first start, in its window; there is no scrip
    | ZONOS3-Mini | 2.7 GB | Voice cloning in 43 languages, faster than OmniVoice on an RTX 4070; can whisper, shout and sound sad, happy or angry |
    | dots.tts | 5.6 GB | Voice cloning in 53 languages, about 2 times slower than OmniVoice |
    | Qwen3-TTS | 8.9 GB | Voice cloning in 10 languages and new voices from a description, about 3 times slower than OmniVoice |
+   | ZONOS3-Small | 69 GB | Voice cloning in 70 languages, for a server: needs Linux and an NVIDIA H100-class card with 80 GB (40 GB at lower precision), so most computers cannot run it. These figures are its maker's; Mimvox has run it only on rented NVIDIA H100 machines |
    | Voice training | 5.3 GB | Voice > Train; voice match and Edit's Convert voice for trained voices (Applio/RVC) |
    | Translation | 1.6 GB | Edit's Translate & dub (Hy-MT3 1.8B) |
    | Better translation | 5.4 GB | fewer mistranslations (Hy-MT3 7B); installed only with an NVIDIA, AMD or Intel GPU |
@@ -165,8 +166,8 @@ options (all of them: `./setup.sh --help`):
 | `--repair` | Make every installed part again and download only broken or missing model files; adds nothing new (the **Repair** button of **Settings** > **Modules**). |
 | `--move-to DIR` | Move an existing install to `DIR` (see below). |
 | `--better-translation no` | Leave out the better translation model (Hy-MT3 7B); `yes` adds it also without a GPU. |
-| `--components LIST` | Install exactly these parts (`speech`, at least one voice-cloning model of `omnivoice,voxcpm,chatterbox,zonos,dots,qwen`, and any of `training,translation,better_translation,native_accent,music_removal,better_noise_removal,omniasr,tracks,ukrainian`); later runs keep the same set. |
-| `--add LIST` | Add parts to an existing install. |
+| `--components LIST` | Install exactly these parts (`speech`, at least one voice-cloning model of `omnivoice,voxcpm,chatterbox,zonos,dots,qwen,zonos_small`, and any of `training,translation,better_translation,native_accent,music_removal,better_noise_removal,omniasr,tracks,ukrainian`); later runs keep the same set. |
+| `--add LIST` | Add parts to an existing install. `zonos_small` is refused on a computer that cannot run it; only `--components` installs it anyway, for a disk that another computer will use (with `--backend cuda` when this one has no NVIDIA card). |
 | `--remove LIST` | Delete these optional parts from an existing install (speech and the last voice-cloning model cannot be removed). |
 | `--skip-toolchain` | Install no toolchains or system packages (the app's own setup runs this way, with `--gui`). |
 
@@ -393,8 +394,8 @@ mimvox-server licence remove           # take the licence off this computer
 
 - `load` does not change the mode: run `use commercial` after it. A server that is running applies a change at its next
   start. Run the commands as the user the server runs as, and with the same `--data-dir`.
-- Commercial mode needs a voice model that allows it: `zonos`, `dots`, `voxcpm`, `chatterbox` or `qwen`, chosen
-  in `--components` [on a server](#on-a-server). Without one, `load` and `use commercial` warn you and say how to install
+- Commercial mode needs a voice model that allows it: `zonos`, `dots`, `voxcpm`, `chatterbox`, `qwen` or
+  `zonos_small`, chosen in `--components` [on a server](#on-a-server). Without one, `load` and `use commercial` warn you and say how to install
   one. The server still starts, with the same warning, but cannot speak.
 - With Commercial mode chosen, the server does not start without a valid licence. It says why and which commands help,
   and never goes on in Personal mode instead. Without a connection it starts if the licence was confirmed on this
@@ -445,7 +446,7 @@ OpenAI-compatible speech server, or an AI assistant.
    ```
 
 - **Parts.** `MIMVOX_COMPONENTS` in `compose.yaml` lists what to install, separated by commas: `omnivoice`, `voxcpm`,
-  `chatterbox`, `zonos`, `dots`, `qwen`, `training`, `translation`, `better_translation`, `native_accent`,
+  `chatterbox`, `zonos`, `dots`, `qwen`, `zonos_small`, `training`, `translation`, `better_translation`, `native_accent`,
   `music_removal`, `better_noise_removal`, `omniasr`, `tracks` (Speech, music and effects), `ukrainian`, `cast`
   (Character voices). Their sizes are in
   [Install and first start](#1-install-and-first-start). Change the line and run `docker compose up -d` again.
@@ -1053,7 +1054,7 @@ typed is still there after a restart.
 | Control | What it does |
 | --- | --- |
 | **Language** | The language the text is written in. Any of the 70 languages; the common ones are listed first and you can search. It defaults to the language the voice was recorded in, and the choice is remembered per voice. |
-| **Model** | Shown when two or more voice-cloning models are installed (**Settings** > **Modules**). **Auto** is the installed model that speaks the language most clearly by our measurements (see [voice-benchmark.md](voice-benchmark.md)); of equally clear ones it takes OmniVoice, then the faster one. Beside each model stand how clearly it speaks the chosen language (**Good**, **Fair** or **Weak**) and its speed (*7.8×*: 7.8 seconds of speech made in one second on an RTX 4070); the language list shows the same clarity for each language. Pick a model by name to use that one always; VoxCPM2 often stays closer to your voice in another language and Chatterbox in English, but they take longer. With any model but OmniVoice the first sentence waits 10-20 s while the model loads. With a model picked, the language list shows only its languages. Book and Edit (Translate & dub, Re-speak) use the same choice; in Edit a model that does not speak the language falls back to Auto. |
+| **Model** | Which voice-cloning model reads the text; install more in **Settings** > **Modules**. **Auto** is the installed model that speaks the language most clearly by our measurements (see [voice-benchmark.md](voice-benchmark.md)); of equally clear ones it takes OmniVoice, then the faster one. Beside each model stand how clearly it speaks the chosen language (**Good**, **Fair** or **Weak**) and its speed (*7.8×*: 7.8 seconds of speech made in one second on an RTX 4070); the language list shows the same clarity for each language. Pick a model by name to use that one always; VoxCPM2 often stays closer to your voice in another language and Chatterbox in English, but they take longer. With any model but OmniVoice the first sentence waits 10-20 s while the model loads. With a model picked, the language list shows only its languages. ZONOS3-Small is listed last even when it is not installed, greyed out with what it needs, because few computers can run it. Its speed (*12×*) was measured on an NVIDIA H100; how clearly it speaks is only its maker's figure, so it has no clarity badge. Book and Edit (Translate & dub, Re-speak) use the same choice; in Edit a model that does not speak the language falls back to Auto. |
 | **Speed** | 0.8x (*Slower*) to 1.3x (*Faster*), default 1.00x. Relative to the pace of the reference clip. |
 | **Expressiveness** | *Steady* to *Lively*, default 0.80. Lower is flatter and steadier, higher varies phrasing and pauses more. Not shown with VoxCPM2 and dots.tts, which do not use it. |
 | **Voice match** | *Natural* to *Closest to me*, default 1.00. How strongly the trained timbre model pulls the sound towards your recordings. Applies only to a trained voice. In a language the voice was not recorded in it is capped at 0.3 so the words stay clear. |
@@ -1165,7 +1166,7 @@ the model gets most words right by itself, and marking every word did not make w
 
 Chatterbox and HolosTTS read every letter in lower case, so they get each of these marks as an acute accent after the
 vowel (`му́ка`) instead of a capital. ZONOS3-Mini gets the acute accent too, because it often ignored a
-capital. A capital counts as a stress when it is the only one inside the word; in a name such as `МінОборони` it does
+capital, and so does ZONOS3-Small, which was not tested. A capital counts as a stress when it is the only one inside the word; in a name such as `МінОборони` it does
 not, except at the start of a sentence.
 
 **The Stress button.** In Text mode, with **Language** Ukrainian, Russian or Belarusian, Mimvox can place the stress for
@@ -2199,6 +2200,7 @@ need at least one of these, from **Settings** > **Modules**:
 | VoxCPM2 | 6.1 GB | 30; also makes voices in Design, in all 70 languages when dots.tts is installed too |
 | Chatterbox | 4 GB | 23 |
 | Qwen3-TTS | 8.9 GB | 10; also makes voices in Design, in all 70 languages when dots.tts is installed too |
+| ZONOS3-Small | 69 GB | 70; needs an NVIDIA H100-class card with 80 GB (40 GB at lower precision) and Linux, by its maker's figures; Mimvox has run it only on rented H100 machines |
 
 Without a licence the app also shows a small card about it in the corner: at most once a day, 5 to 10 minutes after the
 start, and never while the app is working. **Don't show again** puts it away for good.

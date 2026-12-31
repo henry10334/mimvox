@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "Les extraits de référence natifs manquent dans cette installation : la voix a parlé avec son propre extrait de référence.",
   "backends.could_not_prepare": "{model} n'a pas pu préparer la voix.",
   "backends.could_not_speak": "{model} n'a pas pu produire la synthèse vocale.",
+  "backends.needs_card": "{model} a besoin de Linux et d'une carte graphique NVIDIA de classe H100 avec au moins {card_gb} Go de mémoire. Cet ordinateur n'en dispose pas. Choisissez un autre modèle.",
   "backends.prepare_cancelled": "La préparation de la voix a été annulée.",
   "backends.stopped_preparing": "{model} s'est arrêté pendant la préparation de la voix.",
   "backends.stopped_speaking": "{model} s'est arrêté pendant la synthèse vocale.",
@@ -15,6 +16,7 @@
   "book.cancelled": "le livre a été annulé",
   "book.chapter_audio_gone": "L'audio de ce chapitre n'existe plus.",
   "book.chapter_file_gone": "L'audio de « {title} » n'existe plus. Relisez ce chapitre.",
+  "book.chapter_done": "Ce chapitre est déjà lu, dans un autre fichier.",
   "book.chapter_not_finished": "Ce chapitre n'est pas encore terminé.",
   "book.chapters_already_in": "Ces chapitres sont déjà dans le livre.",
   "book.failed_error": "Le livre s'est arrêté à cause d'une erreur.",
@@ -329,6 +331,7 @@
   "tts.failed": "La génération a échoué à cause d'une erreur.",
   "tts.loading": "Le modèle vocal est encore en cours de chargement. Réessayez dans un instant.",
   "tts.model_not_installed": "{model} n'est pas installé. Installez-le dans Réglages > Modules.",
+  "tts.model_must_be_named": "Le choix automatique ne prend pas {model}, le seul modèle installé qui parle cette langue, car Mimvox ne l'a pas testé. Choisissez {model} vous-même ou installez un autre modèle dans Réglages > Modules.",
   "tts.model_not_started": "{model} est installé, mais n'a pas démarré. Redémarrez Mimvox ou choisissez un autre modèle.",
   "tts.model_wrong_language": "{model} ne parle pas {language}. Choisissez un autre modèle.",
   "tts.no_model_for_language": "Aucun modèle de voix installé ne parle {language}. Installez-en un dans Réglages > Modules.",
@@ -369,6 +372,7 @@
   "watermark.failed": "La parole générée n'a pas pu être marquée comme créée par IA : elle n'a donc pas été conservée. Réessayez.",
   "watermark.not_checked": "Le fichier n'a pas pu être vérifié à cause d'une erreur.",
   "worker.description_unclear": "Le modèle vocal ne comprend pas cette description. Décrivez la voix autrement.",
+  "worker.gpu_unavailable": "La carte graphique n’est pas disponible pour ce travail.",
   "worker.label.holos": "Synthèse en ukrainien (HolosTTS)",
   "worker.label.rvc": "Correspondance vocale (RVC)",
   "worker.label.separate_vocals": "Suppression de la musique",
@@ -390,5 +394,6 @@
   "normox.no_language": "Normox ne lit pas encore cette langue.",
   "normox.not_installed": "Normox n'est pas encore installé. Lancez la mise à jour de l'installation.",
   "normox.failed": "Normox n'a pas pu modifier ce texte.",
-  "normox.offline": "Impossible de télécharger Normox. Vérifiez la connexion Internet et réessayez."
+  "normox.offline": "Impossible de télécharger Normox. Vérifiez la connexion Internet et réessayez.",
+  "normox.missing": "Les modèles de Normox ne sont pas installés ici."
 }

@@ -7,6 +7,7 @@ use crate::state::AppState;
 use crate::ui::components::Tone;
 use crate::ui::{book, editor, errors, history, playbar, refclip, shell, speak};
 use serde_json::Value;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 /// An `outputs.play` request waiting for its answer.
@@ -33,16 +34,28 @@ pub fn next_after(items: &[Item], cursor: Option<u64>, live_ready: bool) -> Next
 
 fn next_past(items: &[Item], cursor: Option<u64>, live_ready: bool, skips: impl Fn(&Item) -> bool) -> Next {
     let from = cursor.and_then(|id| items.iter().position(|i| i.id == id)).map_or(0, |at| at + 1);
-    let next = items[from..]
-        .iter()
-        .filter(|i| i.kind == Kind::Speak)
-        .find(|i| !matches!(i.status, Status::Failed | Status::Stopped) && !skips(i));
+    let passed = |i: &Item| {
+        matches!(i.status, Status::Failed | Status::Stopped) || !i.has_sound() || i.made_elsewhere() || skips(i)
+    };
+    let next = items[from..].iter().find(|i| !passed(i));
     match next.map(|i| (i.status, i.id)) {
         None => Next::Nothing,
         Some((Status::Done, id)) => Next::File(id),
         Some((Status::Running, id)) if live_ready => Next::Live(id),
         Some(_) => Next::Wait,
     }
+}
+
+pub(super) fn next(s: &AppState, live_ready: bool) -> Next {
+    let is_past_held = Cell::new(false);
+    next_past(&s.queue.items, s.queue.cursor, live_ready, |i| {
+        if super::is_held(s, i) {
+            is_past_held.set(true);
+            return true;
+        }
+        // A result of an earlier run plays only after the text before it.
+        is_past_held.get() && s.queue.ended_before.contains(&i.id)
+    })
 }
 
 /// The queue chooses what plays next.
@@ -63,7 +76,7 @@ pub(in crate::ui) fn held(s: &AppState) -> bool {
 pub fn advance(s: &mut AppState) {
     while follows(s) && playbar::free(s) && s.queue.play_req.is_none() && !held(s) {
         let ready = speak::live_parts(s).is_some_and(|(.., ready)| ready);
-        match next_past(&s.queue.items, s.queue.cursor, ready, |i| super::waits_for_licence(s, i)) {
+        match next(s, ready) {
             Next::File(id) if !play_file(s, id, false) => s.queue.cursor = Some(id),
             Next::Live(_) => return play_live(s),
             _ => return,
@@ -86,7 +99,7 @@ pub fn pick(s: &mut AppState, id: u64) {
         playbar::toggle_pause(s);
         return;
     }
-    let Some(at) = s.queue.items.iter().position(|i| i.id == id && i.kind == Kind::Speak) else { return };
+    let Some(at) = s.queue.items.iter().position(|i| i.id == id && i.has_sound()) else { return };
     let status = s.queue.items[at].status;
     if status != Status::Done && !has_live_sound(s, id) {
         return;
@@ -173,9 +186,11 @@ fn play_wav(s: &mut AppState, id: u64, play: PathBuf) {
     }
 }
 
-/// The item's saved file; an item whose file is gone is removed, and the user is told.
+/// The item's saved file, a book's folder; an item whose file is gone is removed, and the user is told.
 pub(super) fn file_or_drop(s: &mut AppState, id: u64) -> Option<PathBuf> {
-    let path = s.queue.get(id)?.path.clone().filter(|path| FullPath::full(path).is_ok_and(|file| file.is_file()));
+    let item = s.queue.get(id)?;
+    let is_there = |path: &FullPath| if item.kind == Kind::Book { path.is_dir() } else { path.is_file() };
+    let path = item.path.clone().filter(|path| FullPath::full(path).is_ok_and(|path| is_there(&path)));
     if path.is_none() {
         drop_deleted(s, id);
     }
@@ -253,7 +268,7 @@ pub(in crate::ui) mod tests {
     use super::super::{QueueState, Status, add, pump, retry, retry_failed, store};
     use super::*;
     use crate::engine::protocol::{EngineError, Event};
-    use crate::ui::{settings, shell::EngineStatus};
+    use crate::ui::{licence, settings, shell::EngineStatus};
     use serde_json::{Value, json};
 
     fn item(id: u64, status: Status) -> Item {
@@ -277,15 +292,29 @@ pub(in crate::ui) mod tests {
             personal: false,
             made_by: None,
             error: None,
+            unsent: None,
             book: None,
             job: None,
             commercial: false,
+            away: None,
         }
     }
 
     fn file(items: Vec<Item>) -> store::File {
         let next_id = items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         store::File { version: 1, paused: false, paused_why: None, next_id, items, kept: Vec::new() }
+    }
+
+    #[test]
+    fn the_playlist_passes_over_a_book_and_a_press_on_one_does_not_drop_it() {
+        let book = Item { kind: Kind::Book, path: Some(std::env::temp_dir()), ..item(1, Status::Done) };
+        let items = [book, item(2, Status::Done)];
+        assert_eq!(next_after(&items, None, false), Next::File(2));
+        assert_eq!(next_after(&items[..1], None, false), Next::Nothing);
+        let mut s = AppState::default();
+        s.queue.items = items.to_vec();
+        pick(&mut s, 1);
+        assert_eq!((s.queue.items.len(), s.shell.toasts.len(), s.queue.cursor), (2, 0, None));
     }
 
     #[test]
@@ -301,11 +330,108 @@ pub(in crate::ui) mod tests {
         assert_eq!(next_after(&items, Some(99), false), Next::File(1), "an unknown cursor counts as none");
     }
 
+    fn cloud(id: u64, status: Status) -> Item {
+        Item { away: super::super::tests::away(Default::default(), "").away, ..item(id, status) }
+    }
+
+    #[test]
+    fn autoplay_passes_a_cloud_item_that_is_still_being_made() {
+        use Status::*;
+        let items = [item(1, Done), cloud(2, Running), item(3, Done), cloud(4, Running)];
+        for live_ready in [true, false] {
+            assert_eq!(next_after(&items, Some(1), live_ready), Next::File(3));
+            assert_eq!(next_after(&items, Some(3), live_ready), Next::Nothing);
+        }
+    }
+
+    #[test]
+    fn autoplay_passes_a_training() {
+        let training = Item { kind: Kind::Train, ..cloud(2, Status::Done) };
+        let items = [item(1, Status::Done), training, item(3, Status::Done)];
+        assert_eq!(next_after(&items, Some(1), false), Next::File(3));
+        assert_eq!(next_after(&items[..2], Some(1), false), Next::Nothing);
+    }
+
+    #[test]
+    fn a_cloud_result_that_arrives_does_not_start_by_itself() {
+        let made = Made::new("cloud.wav");
+        let waits = Item { commercial: true, params: json!({ "text": "Hi." }), ..item(4, Status::Waiting) };
+        let none = Vec::new;
+        for (before, after, plays) in
+            [(none(), none(), None), (none(), vec![done(3, &made)], Some(3)), (vec![waits], none(), None)]
+        {
+            let mut s = app();
+            licence::demo_lost(&mut s);
+            let items = [item(1, Status::Done)].into_iter().chain(before).chain([cloud(2, Status::Running)]);
+            s.queue.load(file(items.chain(after).collect()));
+            s.queue.cursor = Some(1);
+            s.playbar.listening = true;
+            let result = super::super::Made {
+                path: made.0.clone(),
+                play: made.0.clone(),
+                duration_s: 1.0,
+                elapsed_s: None,
+                personal: false,
+                made_by: None,
+            };
+            super::super::arrived(&mut s, 2, result);
+            advance(&mut s);
+            assert_eq!(now(&s).map(|(id, _)| id), plays);
+        }
+    }
+
+    #[test]
+    fn after_a_restart_a_local_item_plays_before_the_cloud_result_behind_it() {
+        use Status::*;
+        let mut q = QueueState::default();
+        q.load(file(vec![item(1, Done), item(2, Waiting), cloud(3, Done)]));
+        assert_eq!((q.cursor, next_after(&q.items, q.cursor, false)), (Some(1), Next::Wait));
+        q.items[1].status = Done;
+        assert_eq!(next_after(&q.items, q.cursor, false), Next::File(2));
+        assert_eq!(next_after(&q.items, Some(2), false), Next::File(3));
+
+        q.load(file(vec![item(1, Waiting), cloud(2, Done)]));
+        assert_eq!(q.cursor, None);
+        q.load(file(vec![item(1, Done), cloud(2, Running), item(3, Done)]));
+        assert_eq!(q.cursor, Some(3), "a cloud item that is not ended holds nothing back");
+    }
+
     #[test]
     fn old_results_do_not_start_by_themselves_after_a_restart() {
         let mut q = QueueState::default();
         q.load(file(vec![item(1, Status::Done), item(2, Status::Done)]));
         assert_eq!(next_after(&q.items, q.cursor, false), Next::Nothing);
+    }
+
+    #[test]
+    fn a_text_that_is_held_lets_new_results_play_after_a_restart_and_no_old_ones() {
+        let (old, new) = (Made::new("old.wav"), Made::new("new.wav"));
+        let mut s = app();
+        licence::demo_lost(&mut s);
+        let held = Item { commercial: true, params: json!({ "text": "Hi." }), ..item(1, Status::Waiting) };
+        s.queue.load(file(vec![held, done(2, &old)]));
+        assert!(super::super::is_held(&s, &s.queue.items[0]));
+        assert_eq!(next(&s, false), Next::Nothing);
+        s.queue.items.push(done(3, &new));
+        assert_eq!(next(&s, false), Next::File(3));
+        s.queue.items[0].status = Status::Done;
+        s.queue.cursor = Some(1);
+        assert_eq!(next(&s, false), Next::File(2), "the text before it was heard");
+    }
+
+    #[test]
+    fn a_job_without_sound_does_not_bring_old_results_back_after_a_restart() {
+        use Status::*;
+        for (kind, status) in
+            [(Kind::Train, Paused), (Kind::Train, Waiting), (Kind::Dub, Waiting), (Kind::Book, Paused)]
+        {
+            let job = Item { kind, ..item(1, status) };
+            let mut q = QueueState::default();
+            q.load(file(vec![job, item(2, Done)]));
+            assert_eq!(next_after(&q.items, q.cursor, false), Next::Nothing, "{kind:?} {status:?}");
+            q.items.push(item(3, Done));
+            assert_eq!(next_after(&q.items, q.cursor, false), Next::File(3), "{kind:?} {status:?}");
+        }
     }
 
     #[test]

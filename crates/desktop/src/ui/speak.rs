@@ -1,5 +1,8 @@
 //! Speak screen: type text, press Generate, hear it in your voice while it is still being made.
 
+use super::away::{Where, pack};
+use super::cloud;
+use super::cloud::chooser::{self, Chooser, Order, Press};
 use super::components::{
     Button, Slider, TextArea, Tone, badge, dropdown_chip, empty_state, glass_card, glass_edge, glass_panel,
     icon_button, icon_button_if, icon_el, icons, play_button, progress_bar, section_panel, segmented_fill,
@@ -13,16 +16,17 @@ use super::shell::{self, EngineStatus, VoiceInfo};
 use super::stress;
 use super::theme::{self, Palette, motion, ty};
 use super::trash;
+use super::voicemodels;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{self, EngineError, EngineEvent, NativeVoice, Quality, TtsChunk, TtsStarted};
-use crate::i18n::{Said, t, tf, tn};
+use crate::i18n::{Said, grouped, t, tf, tn};
 use crate::state::{AppState, Screen};
 use rune::{
     Align, Color, Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, ScrollSpec, Side, TextEdit, Tx, col, el,
     row, text,
 };
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 #[cfg(not(target_os = "macos"))]
@@ -199,10 +203,14 @@ pub struct SpeakState {
     /// Ukrainian through HolosTTS when it is installed; off reads Ukrainian with OmniVoice like other languages.
     pub exact_stress: bool,
     pub model: String,
+    /// The cloud reads, with `cloud_model`; `model` is the choice for this computer.
+    pub in_cloud: bool,
+    pub cloud_model: String,
     model_dirty: bool,
     pub(crate) model_menu: bool,
     pub(crate) marks_menu: bool,
     pub(crate) guide: bool,
+    pub chooser: Chooser,
     speed_loaded: bool,
     /// What `speak-text.txt` holds, so the text is written only when it changed.
     text_saved: Option<String>,
@@ -240,10 +248,15 @@ impl Default for SpeakState {
             model: super::onboarding::setting("speak_model")
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_else(|| "auto".into()),
+            in_cloud: super::onboarding::setting("speak_in_cloud").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloud_model: super::onboarding::setting("speak_cloud_model")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "auto".into()),
             model_dirty: false,
             model_menu: false,
             marks_menu: false,
             guide: false,
+            chooser: Chooser::new("speak-where", chooser, generate).with_rules(RULES),
             speed_loaded: false,
             text_saved: None,
             speed_dirty: false,
@@ -301,8 +314,11 @@ pub fn set_language(s: &mut AppState, code: &str) {
 /// English output with no English reference clip, so the voice's clip in another language would lend English
 /// its accent.
 pub fn accent_applies(s: &AppState, lang: &str) -> bool {
-    copies_accent(s, lang)
-        && shell::active_voice(s).is_some_and(|v| lang::base(lang) == "en" && !v.has_reference_in("en"))
+    copies_accent(s, lang) && lends_accent(s, lang)
+}
+
+fn lends_accent(s: &AppState, lang: &str) -> bool {
+    shell::active_voice(s).is_some_and(|v| lang::base(lang) == "en" && !v.has_reference_in("en"))
 }
 
 /// Trained (its RVC model gives the timbre), or the engine has the zero-shot converter (timbre from the clip).
@@ -313,7 +329,13 @@ pub fn native_possible(s: &AppState) -> bool {
 /// `None` (the voice's own reference) unless the native accent applies, is chosen and is possible: an untrained
 /// voice without the zero-shot converter would lose its timbre.
 pub fn accent_param(s: &AppState, lang: &str) -> Option<NativeVoice> {
-    (accent_applies(s, lang) && native_possible(s) && s.speak.native_accent).then_some(s.speak.native_voice)
+    accent_with(s, lang, &reads(s, lang))
+}
+
+/// [`accent_param`] where `model` reads.
+pub(super) fn accent_with(s: &AppState, lang: &str, model: &str) -> Option<NativeVoice> {
+    let applies = copies(s, model) && lends_accent(s, lang);
+    (applies && native_possible(s) && s.speak.native_accent).then_some(s.speak.native_voice)
 }
 
 /// Native when chosen and possible and the voice has no English reference clip (its English output would use it).
@@ -369,8 +391,14 @@ fn cannot_add(s: &AppState) -> Option<String> {
 }
 
 pub fn generate(s: &mut AppState) {
-    let text = s.speak.text.text.trim().to_owned();
-    if text.is_empty() {
+    let Some(pressed) = chooser::pressed(s, chooser, s.speak.is_generating()) else { return };
+    go_on(s, pressed);
+    super::normox::says_it_reads(s);
+}
+
+/// What a press on Generate does, now or once Normox has read the text.
+pub(super) fn go_on(s: &mut AppState, pressed: chooser::Pressed) {
+    if s.speak.text.text.trim().is_empty() {
         return;
     }
     if let Some(why) = cannot_add(s) {
@@ -380,13 +408,117 @@ pub fn generate(s: &mut AppState) {
     if licence::asks_origin_of_active(s) {
         return;
     }
-    let Some(voice) = shell::active_voice(s).cloned() else { return };
-    if super::normox::first(s) {
+    if shell::active_voice(s).is_none() {
         return;
     }
+    let now = order(s);
+    if chooser::refuses_here(s, &pressed, now.as_ref()) {
+        return;
+    }
+    let Some(pressed) = super::normox::first(s, pressed) else { return };
+    let order = order(s);
+    match pressed.go(s, order.as_ref()) {
+        Press::Here => {
+            if let Some((mut new, _)) = request(s, false) {
+                super::normox::marks_unread(s, &mut new.params);
+                queue::add(s, new);
+            }
+        }
+        Press::Cloud(go) => {
+            if let Ok((new, draft)) = cloud_job(s) {
+                chooser::send(s, go, new, draft);
+            }
+        }
+        Press::Asked | Press::Refused | Press::Covered => {}
+    }
+}
+
+fn chooser(s: &mut AppState) -> &mut Chooser {
+    &mut s.speak.chooser
+}
+
+const RULES: chooser::Rules = chooser::Rules {
+    refuses: |_, _| None,
+    lacks,
+    says: |_| None,
+    not_here: |s| not_here(s, &language(s)),
+    kept: Some(chooser::Kept { is_cloud: |s| voicemodels::in_cloud(s, &language(s)).is_some(), picked: read_in }),
+};
+
+/// Why this computer cannot read `code`.
+pub(super) fn not_here(s: &AppState, code: &str) -> Option<voicemodels::NotHere> {
+    let model = read_by(s, code, &model_here(s, code), false);
+    voicemodels::not_here(s, &model).or_else(|| voicemodels::none_here(s, code))
+}
+
+/// The user chose the cloud, or this computer: the Model menu has the models of that place.
+pub(super) fn read_in(s: &mut AppState, is_cloud: bool) {
+    if s.speak.in_cloud != is_cloud {
+        (s.speak.in_cloud, s.speak.model_dirty) = (is_cloud, true);
+    }
+}
+
+/// The text in the editor as a cloud job, else why it is none.
+fn cloud_job(s: &AppState) -> Result<(queue::New, pack::Draft), cloud::Lack> {
+    cloud::check_mode(s)?;
+    let size = s.speak.text.text.trim().chars().count();
+    if size < pack::MIN_PART {
+        return Err(tf("cloud.text_short", &[("n", &grouped(pack::MIN_PART as u64))]).into());
+    }
+    if let Some(why) = cannot_add(s) {
+        return Err(why.into());
+    }
+    if let Some(voice) = shell::active_voice(s) {
+        cloud::check_origin(s, &voice.id)?;
+    }
+    voicemodels::cloud_pick(s, &language(s)).ok_or_else(|| t("cloud.no_model"))?;
+    let (new, model) = request(s, true).ok_or_else(|| t("cloud.no_offer"))?;
+    cloud::check_model(s, &model)?;
+    let draft = pack::speak(new.params.clone(), &model);
+    Ok((new, draft))
+}
+
+fn priced(s: &AppState) -> Result<Order, cloud::Lack> {
+    let (_, draft) = cloud_job(s)?;
+    Order::speak(&draft).ok_or_else(|| t("cloud.no_offer").into())
+}
+
+fn order(s: &AppState) -> Option<Order> {
+    priced(s).ok()
+}
+
+fn lacks(s: &AppState) -> Option<cloud::Lack> {
+    let has_place = s.screen == Screen::Speak && shows_places(s) && !s.speak.is_generating();
+    has_place.then(|| priced(s).err())?
+}
+
+/// The order, while the chooser follows it.
+fn followed(s: &AppState) -> Option<Order> {
+    s.speak.chooser.needs_order(s).then(|| order(s))?
+}
+
+fn follow_place(s: &mut AppState) -> bool {
+    let order = followed(s).filter(|_| shows_places(s));
+    let is_shown = s.screen == Screen::Speak;
+    chooser::follow(s, chooser, order.as_ref(), is_shown)
+}
+
+/// The bar of a book does not name the place and the credits.
+fn shows_places(s: &AppState) -> bool {
+    !s.book.shown
+}
+
+/// What Generate would send to the cloud or to this computer, and the model that would make it there. `None` when
+/// Generate would add nothing.
+fn request(s: &AppState, is_cloud: bool) -> Option<(queue::New, String)> {
+    let text = s.speak.text.text.trim().to_owned();
+    let voice = shell::active_voice(s)?.clone();
+    if text.is_empty() || cannot_add(s).is_some() || licence::origin_open(s, &voice.id) {
+        return None;
+    }
     let lang = language(s);
-    let out = super::formats::output_format(s);
-    let accent = accent_param(s, &lang);
+    let model = asked_model(s, &lang, is_cloud);
+    let reader = read_by(s, &lang, &model, false);
     let (_, mut params) = protocol::tts_generate(
         &voice.id,
         &text,
@@ -395,20 +527,26 @@ pub fn generate(s: &mut AppState) {
         s.speak.quality,
         s.speak.speed,
         &lang,
-        &out,
-        accent,
+        &super::formats::output_format(s),
+        accent_with(s, &lang, &reader),
         exact_stress(s),
-        &model(s),
+        &model,
     );
     if let Some(spoken) = s.normox.spoken(&s.speak.text.text) {
         params["spoken"] = json!(spoken.trim());
     }
-    let preset = super::book::preset(s, super::book::Job::Speak);
-    let choice = queue::Accent { native: s.speak.native_accent, speaker: s.speak.native_voice };
-    queue::add(
-        s,
-        queue::New { text, voice_id: voice.id, voice: voice.name, lang, preset, params, accent: Some(choice) },
-    );
+    let new = queue::New {
+        kind: queue::Kind::Speak,
+        text,
+        voice_id: voice.id,
+        voice: voice.name,
+        lang,
+        preset: super::book::preset_with(s, super::book::Job::Speak, &model),
+        params,
+        accent: Some(queue::Accent { native: s.speak.native_accent, speaker: s.speak.native_voice }),
+        away: None,
+    };
+    Some((new, reader))
 }
 
 /// Puts the item's text and settings back into Speak; the queue does not change.
@@ -417,6 +555,9 @@ pub(super) fn load_item(s: &mut AppState, item: &queue::Item) {
     super::book::set_mode(s, false);
     take_text(s, &item.text);
     take_choices(s, &item.params);
+    if let Some(away) = item.away.as_ref().filter(|away| !away.model.is_empty()) {
+        (s.speak.in_cloud, s.speak.cloud_model, s.speak.model_dirty) = (true, away.model.clone(), true);
+    }
     s.speak.expressiveness =
         item.params["expressiveness"].as_f64().map_or(s.speak.expressiveness, |liveliness| liveliness as f32);
     if let Some(format) = item.params["output_format"].as_str() {
@@ -475,7 +616,9 @@ fn load_voice(s: &mut AppState, item: &queue::Item) -> bool {
 
 /// False when there is no engine to ask.
 pub(super) fn start(s: &mut AppState, item: &queue::Item) -> bool {
-    let Some(req) = shell::request(s, "tts.generate", item.params.clone()) else { return false };
+    let Some(req) = shell::request(s, "tts.generate", super::normox::unmarked(item.params.clone())) else {
+        return false;
+    };
     let mut a = Active::new(req, shell::clock_now(s), item.text.clone(), item.voice.clone());
     a.item = item.id;
     (a.voice_id, a.lang, a.preset) = (item.voice_id.clone(), item.lang.clone(), item.preset.clone());
@@ -782,7 +925,7 @@ fn keep_text(s: &mut AppState) -> bool {
 }
 
 pub fn settle(s: &mut AppState) -> bool {
-    let mut changed = false;
+    let mut changed = follow_place(s);
     if !s.shell.scripted() {
         ask_language(s);
         changed |= keep_text(s);
@@ -811,6 +954,8 @@ pub fn settle(s: &mut AppState) -> bool {
             if s.speak.model_dirty {
                 s.speak.model_dirty = false;
                 super::onboarding::save_setting("speak_model", json!(s.speak.model));
+                super::onboarding::save_setting("speak_in_cloud", json!(s.speak.in_cloud));
+                super::onboarding::save_setting("speak_cloud_model", json!(s.speak.cloud_model));
             }
             if s.speak.accent_dirty {
                 s.speak.accent_dirty = false;
@@ -1033,7 +1178,7 @@ pub fn replace_text(t: &mut TextEdit, text: &str) {
 
 /// Puts another text in the place of the one in Speak.
 pub fn take_text(s: &mut AppState, text: &str) {
-    s.normox.leave(&s.speak.text.text, text);
+    super::normox::leave(s, text);
     replace_text(&mut s.speak.text, text);
 }
 
@@ -1100,7 +1245,7 @@ pub(super) fn queue_time(s: &AppState) -> Option<String> {
         .queue
         .items
         .iter()
-        .filter(|i| !queue::waits_for_licence(s, i))
+        .filter(|i| i.away.is_none() && !queue::waits_for_licence(s, i))
         .filter_map(|i| {
             if i.book.is_some() {
                 let open = matches!(i.status, queue::Status::Waiting | queue::Status::Running);
@@ -1123,9 +1268,15 @@ pub(super) fn queue_time(s: &AppState) -> Option<String> {
 }
 
 fn make_estimate(s: &AppState) -> Option<String> {
+    let (rate, speech_s) = make_rate(s)?;
+    Some(tf("speak.estimate_make", &[("time", &rate.label(speech_s))]))
+}
+
+/// How fast this computer makes the text, and the text's seconds of speech.
+fn make_rate(s: &AppState) -> Option<(super::speed::Rate, f32)> {
     let speech_s = speech_s(&s.speak.text.text, s.speak.speed);
     let rate = super::book::make_rate(s, super::book::Job::Speak).filter(|_| speech_s >= MAKE_HINT_S)?;
-    Some(tf("speak.estimate_make", &[("time", &rate.label(speech_s))]))
+    Some((rate, speech_s))
 }
 
 fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
@@ -1223,6 +1374,24 @@ pub(super) fn progress(s: &AppState) -> Option<(usize, usize, Option<f32>)> {
 
 fn action_bar(s: &AppState, p: Palette) -> El {
     let empty = s.speak.text.text.trim().is_empty();
+    let block = cannot_add(s);
+    let is_making = s.speak.is_generating();
+    let chooser::Bar { chip, send } = s.speak.chooser.bar(s, p, order(s).as_ref(), is_making);
+    let send = send.map(chooser::Label::text);
+    let glyph = if send.is_some() { &icons::COIN } else { &icons::SPARKLE };
+    let go = |label: String| {
+        Button::new(label)
+            .primary()
+            .large()
+            .icon(glyph)
+            .key("generate")
+            .disabled(empty || block.is_some())
+            .on_press(|s| {
+                queue::start_pressed(s, None);
+                generate(s);
+            })
+            .build(p)
+    };
     match (&s.speak.gen_, progress(s)) {
         (Gen::Active(a), Some((k, total, frac))) => {
             let elapsed = (s.shell.now - a.started).max(0.0) as f32;
@@ -1271,21 +1440,23 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                 .children((starts && s.playbar.now.is_none()).then(|| playbar::volume(s, p)))
                 .child(el().grow(1.0))
                 .child(playbar::autoplay_button(s, p))
-                .child(
+                .children(send.is_none().then(|| {
                     Button::new(t("speak.add_to_queue"))
                         .large()
                         .key("add-to-queue")
                         .disabled(empty)
                         .on_press(generate)
-                        .build(p),
-                )
+                        .build(p)
+                }))
                 .child(
                     Button::new(t("speak.stop")).large().icon(&icons::STOP).key("stop").on_press(press_stop).build(p),
                 );
-            col().key("bar-active").w_full().gap(12.0).child(info).child(controls)
+            let places = chip.map(|chip| {
+                row().w_full().flex_wrap().justify_end().gap(12.0).center_y().child(chip).children(send.map(go))
+            });
+            col().key("bar-active").w_full().gap(12.0).child(info).children(places).child(controls)
         }
         _ => {
-            let block = cannot_add(s);
             let voice_line = match shell::active_voice(s) {
                 Some(v) => col()
                     .w_full()
@@ -1328,32 +1499,37 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                     .child(text(t("speak.no_voice")).font(ty::LABEL).color(p.text))
                     .child(text(block.clone().unwrap_or_default()).font(ty::CAPTION).color(p.warn).wrap()),
             };
-            let go = if queue::waits_turn(s) { t("speak.add_to_queue") } else { t("speak.generate") };
-            let go = Button::new(go)
-                .primary()
-                .large()
-                .icon(&icons::SPARKLE)
-                .key("generate")
-                .disabled(empty || block.is_some())
-                .on_press(|s| {
-                    queue::start_pressed(s, None);
-                    generate(s);
-                })
-                .build(p);
-            let mut r =
-                row().key("bar-idle").w_full().gap(20.0).center_y().child(col().grow(1.0).min_w(0.0).child(voice_line));
-            if block.is_some()
+            let here = if queue::waits_turn(s) { t("speak.add_to_queue") } else { t("speak.generate") };
+            let go = go(send.unwrap_or(here));
+            let needs_voice = block.is_some()
                 && shell::active_voice(s).is_none()
-                && matches!(s.shell.engine, EngineStatus::Ready { .. })
-            {
-                r = r.child(
-                    Button::new(t("speak.add_voice"))
-                        .key("go-record")
-                        .on_press(super::record::start_new_voice)
-                        .build(p),
-                );
+                && matches!(s.shell.engine, EngineStatus::Ready { .. });
+            let add_voice = needs_voice.then(|| {
+                let add = Button::new(t("speak.add_voice")).key("go-record");
+                add.on_press(super::record::start_new_voice).build(p)
+            });
+            if let Some(chip) = chip {
+                let controls = row()
+                    .w_full()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap(12.0)
+                    .center_y()
+                    .child(chip)
+                    .children(add_voice)
+                    .child(playbar::autoplay_button(s, p))
+                    .child(go);
+                return col().key("bar-idle").w_full().gap(12.0).child(voice_line).child(controls);
             }
-            r.child(playbar::autoplay_button(s, p)).child(go)
+            row()
+                .key("bar-idle")
+                .w_full()
+                .gap(20.0)
+                .center_y()
+                .child(col().grow(1.0).min_w(0.0).child(voice_line))
+                .children(add_voice)
+                .child(playbar::autoplay_button(s, p))
+                .child(go)
         }
     }
 }
@@ -1373,8 +1549,20 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&str>) -> El {
             .child(status_dot(p, Tone::Accent, true))
             .child(text(t("speak.preparing")).font(ty::CAPTION).color(p.text_dim));
     }
+    if let Some(why) = s.speak.chooser.why_not_here(s, order) {
+        return text(why).key("speak-not-here").font(ty::CAPTION).color(p.warn).wrap();
+    }
     // Here, not in the head row: the head's buttons left it no room in a window of the default size.
-    let hint = match (speech_estimate(&s.speak.text.text), make_estimate(s)) {
+    let meta = speech_estimate(&s.speak.text.text);
+    if s.speak.chooser.place() != Where::Here {
+        let meta = text(meta.unwrap_or_default()).font(ty::CAPTION).color(p.text_faint).wrap();
+        let dear = s.speak.chooser.warns(s, super::design::speech_seconds(&s.speak.text.text));
+        let dear = dear.map(|said| text(said).key("speak-dear").font(ty::CAPTION).color(p.warn).wrap());
+        let no_card = s.speak.chooser.no_card(s);
+        let no_card = no_card.map(|said| text(said).key("speak-no-card").font(ty::CAPTION).color(p.warn).wrap());
+        return col().w_full().gap(2.0).child(meta).children(dear).children(no_card);
+    }
+    let hint = match (meta, make_estimate(s)) {
         (Some(meta), Some(make)) => format!("{} · {meta} · {make}", t("speak.shortcut_hint")),
         (Some(meta), None) => format!("{} · {meta}", t("speak.shortcut_hint")),
         (None, _) => t("speak.shortcut_hint"),
@@ -1488,9 +1676,7 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     if s.screen == Screen::Speak {
         c = c.child(language_row(s, p));
     }
-    if let Some(row) = model_row(s, p) {
-        c = c.child(row);
-    }
+    c = c.children(model_row(s, p));
     if s.screen == Screen::Redub
         && let Some(row) = super::redub::speech_language(s).and_then(|lang| super::normox::style_row(s, p, &lang))
     {
@@ -1518,6 +1704,7 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     c
 }
 
+#[cfg(test)]
 pub fn model(s: &AppState) -> String {
     model_for(s, &style_language(s))
 }
@@ -1526,16 +1713,31 @@ pub(super) fn usable(s: &AppState, id: &str) -> bool {
     licence::personal_only(s, Item::Model(id)).is_none()
 }
 
-/// The Model choice for text in `code`: Auto when the chosen model does not speak it or is for personal use only.
+/// The Model choice for text in `code`, of the place that reads it: Auto when the chosen model does not speak it, is
+/// for personal use only, or is not there.
 pub fn model_for(s: &AppState, code: &str) -> String {
-    let ok = s.shell.speech_models.iter().any(|m| m.id == s.speak.model && m.languages.iter().any(|l| l == code))
-        && usable(s, &s.speak.model);
-    if ok { s.speak.model.clone() } else { "auto".into() }
+    if let Some(pick) = voicemodels::in_cloud(s, code) {
+        return if pick.is_auto { "auto" } else { pick.id }.to_owned();
+    }
+    model_here(s, code)
+}
+
+/// [`model_for`], as if this computer reads.
+fn model_here(s: &AppState, code: &str) -> String {
+    let speaks = voicemodels::chosen(s).is_some_and(|model| model.speaks(code));
+    let ok = speaks && usable(s, &s.speak.model);
+    if ok { s.speak.model.clone() } else { "auto".to_owned() }
+}
+
+/// The model that a request to this computer names, or one to the cloud, which is not asked for Auto.
+pub(super) fn asked_model(s: &AppState, code: &str, is_cloud: bool) -> String {
+    let pick = is_cloud.then(|| voicemodels::cloud_pick(s, code)).flatten();
+    pick.map_or_else(|| model_here(s, code), |pick| pick.id.to_owned())
 }
 
 /// The id of the model that reads `code`: the one Auto takes, when Auto is chosen.
 pub fn reads(s: &AppState, code: &str) -> String {
-    read_by(s, code, &model_for(s, code), false)
+    read_by(s, code, &asked_model(s, code, voicemodels::in_cloud(s, code).is_some()), false)
 }
 
 pub(super) fn read_by(s: &AppState, code: &str, model: &str, exact_stress: bool) -> String {
@@ -1554,9 +1756,13 @@ pub(super) fn read_without(s: &AppState, code: &str, model: &str, exact_stress: 
     reads != short || model == "auto" && reads != "holos" && others.any(|m| m.languages.iter().any(|l| l == code))
 }
 
-/// ZONOS3-Mini takes only the timbre from the reference clip, and reads every language with its own accent.
+/// The model that reads `code` takes the accent of the reference clip with its voice.
 pub fn copies_accent(s: &AppState, code: &str) -> bool {
-    reads(s, code) != "zonos"
+    copies(s, &reads(s, code))
+}
+
+fn copies(s: &AppState, model: &str) -> bool {
+    voicemodels::known(s, model).is_none_or(voicemodels::Known::copies_accent)
 }
 
 /// How clearly `code` sounds in the model that reads it: `good`, `fair` or `weak`.
@@ -1564,8 +1770,7 @@ pub fn clarity<'a>(s: &'a AppState, code: &str) -> Option<&'a str> {
     if exact_stress(s) && holos_offered(s, code) && matches!(model_for(s, code).as_str(), "auto" | "omnivoice") {
         return None;
     }
-    let id = reads(s, code);
-    s.shell.speech_models.iter().find(|m| m.id == id)?.quality.get(code).map(String::as_str)
+    voicemodels::known(s, &reads(s, code))?.clarity(code)
 }
 
 /// `of` is the language or the model it stands beside.
@@ -1596,6 +1801,7 @@ fn model_help(id: &str) -> String {
         "zonos" => t("speak.model_zonos"),
         "dots" => t("speak.model_dots"),
         "qwen" => t("speak.model_qwen"),
+        "zonos_small" => t("speak.model_zonos_small"),
         _ => String::new(),
     }
 }
@@ -1607,8 +1813,8 @@ pub(super) fn model_label(s: &AppState, id: &str) -> String {
     if id == "holos" {
         return "HolosTTS".to_owned();
     }
-    let installed = s.shell.speech_models.iter().find(|m| m.id == id).map(|m| m.name.clone());
-    installed.or_else(|| Some(super::setuprun::component(id)?.label())).unwrap_or_else(|| id.to_owned())
+    let known = voicemodels::known(s, id).map(|model| model.name().to_owned());
+    known.or_else(|| Some(super::setuprun::component(id)?.label())).unwrap_or_else(|| id.to_owned())
 }
 
 fn holos_offered(s: &AppState, code: &str) -> bool {
@@ -1622,7 +1828,7 @@ pub(super) fn holos_speaks(s: &AppState, code: &str) -> bool {
 
 /// One model alone is no choice.
 pub(super) fn has_model_choice(s: &AppState, holos_offered: bool) -> bool {
-    s.shell.speech_models.len() > 1 || holos_offered
+    s.shell.speech_models.len() > 1 || holos_offered || voicemodels::listed(s).next().is_some()
 }
 
 fn model_row(s: &AppState, p: Palette) -> Option<El> {
@@ -1631,11 +1837,18 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
         return None;
     }
     let chosen = if exact_ukrainian(s) { "holos".to_owned() } else { model_for(s, &code) };
-    let unsupported = (s.speak.model != "auto" && chosen == "auto" && usable(s, &s.speak.model))
-        .then(|| s.shell.speech_models.iter().find(|m| m.id == s.speak.model))
-        .flatten()
-        .map(|m| tf("speak.model_unsupported", &[("model", &m.name), ("lang", &lang::name(&code))]));
-    let label = model_label(s, &chosen);
+    let cloud = voicemodels::in_cloud(s, &code);
+    let picked = if cloud.is_some() { &s.speak.cloud_model } else { &s.speak.model };
+    let has_any = cloud.is_some() || !s.shell.speech_models.is_empty();
+    let is_left = picked != "auto" && chosen == "auto" && usable(s, picked) && has_any;
+    let left = is_left.then(|| voicemodels::why_auto(s, picked, &code)).flatten();
+    let label = match cloud.filter(|pick| pick.is_auto) {
+        Some(pick) => format!("{} · {}", t("speak.model_auto"), model_label(s, pick.id)),
+        None => model_label(s, &chosen),
+    };
+    // The chip that also names what Auto takes leaves no room beside it.
+    let is_long = cloud.is_some_and(|pick| pick.is_auto);
+    let caption = || text(t("speak.model_caption")).font(ty::CAPTION).color(p.text_faint).wrap();
     let head = row()
         .key("speak-model")
         .w_full()
@@ -1648,7 +1861,7 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
                 .gap(1.0)
                 .min_w(0.0)
                 .child(text(t("speak.model")).font(ty::LABEL).color(p.text))
-                .child(text(t("speak.model_caption")).font(ty::CAPTION).color(p.text_faint).wrap()),
+                .children((!is_long).then(caption)),
         )
         .child(dropdown_chip(
             p,
@@ -1657,26 +1870,53 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
             &label,
             tf("speak.model_chip", &[("model", &label)]),
             true,
-            |s: &mut AppState| s.speak.model_menu = !s.speak.model_menu,
+            |s: &mut AppState| {
+                s.speak.model_menu = !s.speak.model_menu;
+                if s.speak.model_menu {
+                    voicemodels::menu_opened(s);
+                }
+            },
         ));
-    let mut c = col().w_full().gap(8.0).child(head);
-    if let Some(note) = unsupported {
+    let mut c = col().w_full().gap(8.0).child(head).children(is_long.then(caption));
+    if let Some(note) = left {
         c = c.child(text(note).font(ty::CAPTION).color(p.text_faint).wrap());
     }
     Some(c)
 }
 
+/// The items of the Model menu, for the chosen place: in the cloud, those that speak `code` are first.
 fn model_ids(s: &AppState, code: &str) -> Vec<String> {
-    offered_models(s, holos_offered(s, code))
+    if voicemodels::in_cloud(s, code).is_none() {
+        return offered_models(s, holos_offered(s, code));
+    }
+    let (speaks, deaf): (Vec<_>, Vec<_>) = voicemodels::of_cloud(s).into_iter().partition(|model| model.speaks(code));
+    let ids = speaks.into_iter().chain(deaf).map(|model| model.id().to_owned());
+    std::iter::once("auto".to_owned()).chain(ids).collect()
+}
+
+/// The lengths that the cloud's price of this text or book is for.
+fn cloud_parts(s: &AppState) -> Option<Vec<u64>> {
+    if s.book.shown {
+        return super::book::cloud_parts(s);
+    }
+    let (new, model) = request(s, true)?;
+    Some(Order::speak(&pack::speak(new.params, &model))?.parts().to_vec())
+}
+
+fn cloud_price(s: &AppState, id: &str, parts: Option<&[u64]>) -> Option<String> {
+    let kind = if s.book.shown { cloud::Kind::Book } else { cloud::Kind::Speak };
+    cloud::price_of(s, kind, id, parts)
 }
 
 /// A Model menu's items: HolosTTS first when it is offered, then Auto and the installed models; those for personal
-/// use only are last.
+/// use only are after them, and those that are not installed are last.
 pub(super) fn offered_models(s: &AppState, holos_offered: bool) -> Vec<String> {
     let holos = holos_offered.then(|| "holos".to_owned());
     let all = holos.into_iter().chain(["auto".to_owned()]).chain(s.shell.speech_models.iter().map(|m| m.id.clone()));
     let (usable, greyed): (Vec<_>, Vec<_>) = all.partition(|id| usable(s, id));
-    [usable, greyed].concat()
+    let (sold, unsold): (Vec<_>, Vec<_>) = voicemodels::listed(s).partition(|m| voicemodels::state(s, m).is_ok());
+    let ids = |models: Vec<&protocol::MissingModel>| models.into_iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    [usable, ids(sold), greyed, ids(unsold)].concat()
 }
 
 pub fn model_overlay(s: &AppState, p: Palette) -> Option<El> {
@@ -1685,30 +1925,57 @@ pub fn model_overlay(s: &AppState, p: Palette) -> Option<El> {
     }
     let code = model_language(s)?;
     let chosen = if exact_ukrainian(s) { "holos".to_owned() } else { model_for(s, &code) };
+    let is_cloud = voicemodels::in_cloud(s, &code).is_some();
+    let parts = is_cloud.then(|| cloud_parts(s)).flatten();
     let rows = model_ids(s, &code).into_iter().map(|id| {
         let (key, on, picked) = (format!("speak-model-{id}"), chosen == id, id.clone());
         let pick = move |s: &mut AppState| {
             s.speak.model_menu = false;
             pick_model(s, &picked);
         };
-        let pick = licence::personal_only(s, Item::Model(&id)).map_or(Ok(pick), Err);
-        model_item(s, p, key, &id, &code, on, pick)
+        if is_cloud {
+            let deaf = voicemodels::known(s, &id).filter(|model| !model.speaks(&code));
+            let deaf = deaf.map(|m| tf("queue.model_language", &[("model", &m.name()), ("lang", &lang::name(&code))]));
+            let reads = if id == "auto" { voicemodels::cloud_auto(s, &code).unwrap_or_default() } else { &id };
+            let list = List::Cloud { price: cloud_price(s, reads, parts.as_deref()) };
+            return model_item(s, p, key, &id, &code, on, list, deaf.map_or(Ok(pick), Err));
+        }
+        let missing = || voicemodels::missing(s, &id).and_then(|_| voicemodels::heavy(s, &id));
+        let pick = licence::personal_only(s, Item::Model(&id)).or_else(missing).map_or(Ok(pick), Err);
+        model_item(s, p, key, &id, &code, on, List::Here, pick)
     });
-    Some(model_menu(p, "speak-model", "speak-model-chip".into(), |s| s.speak.model_menu = false, rows))
+    Some(model_menu(
+        p,
+        "speak-model",
+        ("speak-model-chip".into(), Side::Bottom),
+        340.0,
+        |s| s.speak.model_menu = false,
+        rows,
+    ))
 }
 
-/// A menu of models at the element `anchor`, over a layer that calls `close`; its parts' keys start with `key`.
+pub fn where_overlay(s: &AppState, p: Palette) -> Option<El> {
+    if !s.speak.chooser.choosing || s.screen != Screen::Speak || !shows_places(s) {
+        return None;
+    }
+    let here = make_rate(s).and_then(|(rate, speech_s)| super::speed::time_for(&[(Some(rate), speech_s)]));
+    s.speak.chooser.menu(s, p, order(s).as_ref(), here)
+}
+
+/// A menu of models at this side of the element `anchor`, over a layer that calls `close`; its parts' keys start with
+/// `key`.
 pub(super) fn model_menu(
     p: Palette,
     key: &str,
-    anchor: String,
-    close: fn(&mut AppState),
+    (anchor, side): (String, Side),
+    width: f32,
+    close: impl Fn(&mut AppState) + 'static,
     rows: impl Iterator<Item = El>,
 ) -> El {
     let scrim = el().key(format!("{key}-scrim")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(close);
     let panel = col()
         .key(format!("{key}-menu"))
-        .w(340.0)
+        .w(width)
         .padding(10.0)
         .radius(theme::radius::PANEL + 4.0)
         .fill(rune::oklcha(0.2, 0.03, 255.0, 0.97))
@@ -1719,7 +1986,7 @@ pub(super) fn model_menu(
         .min_h(0.0)
         // A press on a greyed model stays here: it would reach the scrim and close the menu.
         .on_press(|_: &mut AppState| {})
-        .anchored_fit(anchor, Side::Bottom, Align::End, 8.0)
+        .anchored_fit(anchor, side, Align::End, 8.0)
         .transition(rune::Transition::scale(0.98))
         .child(
             col()
@@ -1737,7 +2004,19 @@ pub(super) fn model_menu(
         .child(glass_edge(p, panel))
 }
 
+/// Whose models a menu has.
+#[derive(PartialEq)]
+pub(super) enum List {
+    Here,
+    Cloud {
+        price: Option<String>,
+    },
+    /// Of both, for an item of the queue.
+    Both,
+}
+
 /// One row of a menu of models; `pick` can be why it cannot be picked.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn model_item(
     s: &AppState,
     p: Palette,
@@ -1745,24 +2024,51 @@ pub(super) fn model_item(
     id: &str,
     code: &str,
     on: bool,
+    list: List,
     pick: Result<impl Fn(&mut AppState) + 'static, String>,
 ) -> El {
     let why = pick.as_ref().err().cloned();
+    let is_cloud = matches!(list, List::Cloud { .. });
     let help = match id {
+        "auto" if is_cloud => {
+            let reads = voicemodels::cloud_auto(s, code).map(|id| model_label(s, id));
+            reads.into_iter().chain([t("speak.model_auto_cloud_help")]).collect::<Vec<_>>().join(": ")
+        }
         "auto" => t("speak.model_auto_help"),
         "holos" => t("speak.model_holos"),
+        "dots" if is_cloud => t("speak.model_dots_cloud"),
+        "qwen" if is_cloud => t("speak.model_qwen_cloud"),
         _ => model_help(id),
     };
     let label = model_label(s, id);
     let model = s.shell.speech_models.iter().find(|m| m.id == id).filter(|_| why.is_none());
-    let clear = model.and_then(|m| m.quality.get(code)).and_then(|status| clarity_badge(p, id, status));
-    let speed = model.filter(|m| m.speed > 0.0).map(|m| {
-        badge(p, &format!("{}×", m.speed), Tone::Neutral)
-            .key(format!("speed-{id}"))
-            .help(tf("speak.model_speed_help", &[("x", &m.speed)]))
-    });
+    let shown = voicemodels::known(s, id).filter(|_| if is_cloud { why.is_none() } else { model.is_some() });
+    let clear = shown.and_then(|m| m.clarity(code)).and_then(|status| clarity_badge(p, id, status));
+    // The figures are of a graphics card that the cloud does not have.
+    let has_speed = !is_cloud && (model.is_some() || voicemodels::missing(s, id).is_some());
+    let speed = voicemodels::speed(s, id).filter(|_| has_speed);
+    let speed = speed.map(|(x, help)| badge(p, &x, Tone::Neutral).key(format!("speed-{id}")).help(help));
     let name = text(label.clone()).font(ty::LABEL).color(p.text).a11y_hidden();
-    let said = text(why.clone().unwrap_or(help)).font(ty::CAPTION).color(p.text_faint).wrap().a11y_hidden();
+    let line = |said: String, ink| text(said).font(ty::CAPTION).color(ink).wrap().a11y_hidden();
+    let is_heavy = list == List::Here && voicemodels::is_special(s, id);
+    let heavy = is_heavy.then(|| badge(p, &t("speak.model_heavy_badge"), Tone::Warning).key(format!("heavy-{id}")));
+    let state = voicemodels::missing(s, id).filter(|_| !is_cloud).map(|model| match list {
+        List::Here => Err(voicemodels::heavy(s, id).unwrap_or_default()),
+        _ => voicemodels::state(s, model),
+    });
+    let price = match list {
+        List::Cloud { price } => price.map(|price| badge(p, &price, Tone::Accent).key(format!("price-{id}"))),
+        _ => None,
+    };
+    let said = match state {
+        None if is_heavy => {
+            let heavy = voicemodels::heavy(s, id).unwrap_or_default();
+            vec![line(help, p.text_faint), line(why.clone().unwrap_or(heavy), p.text_dim)]
+        }
+        Some(Ok(state)) => vec![line(help, p.text_faint), line(why.clone().unwrap_or(state), p.text_dim)],
+        Some(Err(state)) => vec![line(help, p.text_faint), line(why.clone().unwrap_or(state), p.warn)],
+        None => vec![line(why.clone().unwrap_or(help), p.text_faint)],
+    };
     let item = row()
         .key(key)
         .role("button")
@@ -1788,9 +2094,11 @@ pub(super) fn model_item(
                         .center_y()
                         .child(name.opacity(if why.is_some() { licence::GREYED } else { 1.0 }))
                         .children(clear)
-                        .children(speed),
+                        .children(heavy)
+                        .children(speed)
+                        .children(price),
                 )
-                .child(said),
+                .children(said),
         )
         .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent))));
     match pick {
@@ -1799,8 +2107,16 @@ pub(super) fn model_item(
     }
 }
 
-pub fn model_languages(s: &AppState) -> Option<&[String]> {
-    s.shell.speech_models.iter().find(|m| m.id == s.speak.model && usable(s, &m.id)).map(|m| m.languages.as_slice())
+/// The languages of the chosen model, or of all that Auto has in the cloud. `None` when any goes.
+pub fn model_languages(s: &AppState) -> Option<Vec<String>> {
+    if model_language(s).is_some_and(|code| voicemodels::in_cloud(s, &code).is_some()) {
+        let models = voicemodels::of_cloud(s);
+        let chosen = models.iter().find(|model| model.id() == s.speak.cloud_model);
+        let all = || models.iter().flat_map(|model| model.languages()).cloned().collect::<BTreeSet<_>>();
+        return Some(chosen.map_or_else(|| all().into_iter().collect(), |model| model.languages().to_vec()));
+    }
+    let chosen = voicemodels::chosen(s).filter(|_| usable(s, &s.speak.model));
+    chosen.map(|model| model.languages().to_vec())
 }
 
 pub(super) fn take_settings(s: &mut AppState, was: &Value) {
@@ -1821,6 +2137,11 @@ fn take_choices(s: &mut AppState, was: &Value) {
         _ => {}
     }
     let model = was["model"].as_str().filter(|id| usable(s, id)).unwrap_or("auto").to_owned();
+    if voicemodels::is_special(s, &model) && voicemodels::is_sold(s, &model) {
+        (s.speak.in_cloud, s.speak.cloud_model, s.speak.model_dirty) = (true, model, true);
+        return;
+    }
+    s.speak.in_cloud = false;
     // A greyed choice reads as Auto already, and comes back in Personal mode.
     if model != "auto" || usable(s, &s.speak.model) {
         (s.speak.model, s.speak.model_dirty) = (model, true);
@@ -1853,6 +2174,10 @@ pub(super) fn picked_model<'a>(s: &AppState, id: &'a str, holos_offered: bool, e
 }
 
 fn pick_model(s: &mut AppState, id: &str) {
+    if model_language(s).is_some_and(|code| voicemodels::in_cloud(s, &code).is_some()) {
+        (s.speak.cloud_model, s.speak.model_dirty) = (id.to_owned(), true);
+        return;
+    }
     let (id, exact_stress) = picked_model(s, id, holos_offered(s, &style_language(s)), s.speak.exact_stress);
     set_exact_stress(s, exact_stress);
     s.speak.model = id.to_owned();
@@ -1861,7 +2186,8 @@ fn pick_model(s: &mut AppState, id: &str) {
     if s.screen != Screen::Speak || s.book.shown {
         return;
     }
-    let Some(langs) = model_languages(s).map(<[String]>::to_vec) else { return };
+    let all = || lang::all(s).into_iter().map(|l| l.code).collect();
+    let langs: Vec<String> = model_languages(s).unwrap_or_else(all);
     if langs.contains(&style_language(s)) {
         return;
     }
@@ -2425,6 +2751,71 @@ pub fn scene_model_menu(s: &mut AppState) {
     s.speak.model_menu = true;
 }
 
+fn pick_place(s: &mut AppState, place: Where) {
+    let order = order(s);
+    chooser::pick(s, chooser, order.as_ref(), place);
+}
+
+/// The menu on a text that the cloud does not take.
+pub(super) fn scene_where_lacks(s: &mut AppState, change: fn(&mut AppState)) {
+    scene_where_menu(s);
+    change(s);
+    follow_place(s);
+    s.speak.chooser.choosing = true;
+}
+
+pub(super) fn scene_where_menu(s: &mut AppState) {
+    scene_models(s);
+    (s.speak.in_cloud, s.speak.cloud_model) = (true, "zonos".into());
+    s.speak.text = TextEdit::new(format!("{}\n", format!("{SAMPLE} ").repeat(2_000 / SAMPLE.len() + 1)).repeat(6));
+    cloud::demo(s);
+    if let Some(prices) = &mut s.cloud.prices {
+        prices.rows[0].per_million = vec![200_000, 400_000, 800_000];
+        prices.rows[0].secs_per_unit = 0.06;
+    }
+    pick_place(s, Where::Cloud { tier: 1 });
+    s.speak.chooser.choosing = true;
+}
+
+fn choose_small(s: &mut AppState) {
+    scene_models(s);
+    voicemodels::demo_missing(s);
+    s.speak.model = "zonos_small".into();
+    (s.speak.in_cloud, s.speak.cloud_model) = (true, "zonos_small".into());
+}
+
+/// Where to make a text of about this many characters with a model that only the cloud can run.
+pub(super) fn scene_where_small(s: &mut AppState, chars: usize) {
+    choose_small(s);
+    s.speak.text = TextEdit::new(format!("{SAMPLE}\n").repeat(chars / SAMPLE.len()));
+    cloud::demo(s);
+    s.speak.chooser.choosing = true;
+}
+
+pub(super) fn scene_small_menu(s: &mut AppState, change: fn(&mut AppState)) {
+    scene_model_menu(s);
+    s.shell.speech_models.retain(|m| matches!(m.id.as_str(), "omnivoice" | "voxcpm"));
+    voicemodels::demo_missing(s);
+    cloud::demo(s);
+    change(s);
+}
+
+/// The cloud is closed, and the chosen model is not installed.
+pub(super) fn scene_small_chosen(s: &mut AppState) {
+    choose_small(s);
+    s.speak.text = TextEdit::new(SAMPLE);
+}
+
+/// This computer makes an item while the cloud is chosen for the text.
+pub(super) fn scene_where_busy(s: &mut AppState) {
+    scene_buffering(s);
+    let _ = action_bar(s, Palette::new());
+    let making = std::mem::take(&mut s.speak.gen_);
+    scene_where_menu(s);
+    s.speak.chooser.choosing = false;
+    s.speak.gen_ = making;
+}
+
 const SAMPLE_MARKS: &str = "Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet. \
 [slow] We start on Monday.";
 
@@ -2792,6 +3183,7 @@ mod autoplay_tests {
         s.playbar.opened = Some(Vec::new());
         let id = s.queue.add(
             queue::New {
+                kind: queue::Kind::Speak,
                 text: "Hello.".into(),
                 voice_id: String::new(),
                 voice: String::new(),
@@ -2799,6 +3191,7 @@ mod autoplay_tests {
                 preset: String::new(),
                 params: json!({}),
                 accent: None,
+                away: None,
             },
             0.0,
         );
@@ -3373,6 +3766,12 @@ mod load_tests {
     #[test]
     fn a_model_that_cannot_be_used_reads_as_auto_and_the_language_stays() {
         let gone: fn(&mut AppState) = |s| s.shell.speech_models.retain(|m| m.id != "voxcpm");
+        let removed: fn(&mut AppState) = |s| {
+            s.shell.speech_models.retain(|m| m.id != "voxcpm");
+            voicemodels::demo_missing(s);
+            let missing = &mut s.shell.speech_models_missing[0];
+            (missing.id, missing.needs, missing.fits) = ("voxcpm".into(), None, true);
+        };
         let silent: fn(&mut AppState) = |s| {
             let model = s.shell.speech_models.iter_mut().find(|m| m.id == "voxcpm").unwrap();
             model.languages.retain(|l| l != "de");
@@ -3381,7 +3780,7 @@ mod load_tests {
             licence::demo(s, true, true);
             s.shell.blocked = vec!["voxcpm".into()];
         };
-        for (n, change) in [gone, silent, forbidden].into_iter().enumerate() {
+        for (n, change) in [gone, removed, silent, forbidden].into_iter().enumerate() {
             let (mut s, item) = item_of(|s| {
                 set_language(s, "de");
                 s.speak.model = "voxcpm".into();
@@ -3389,6 +3788,9 @@ mod load_tests {
             change(&mut s);
             load_item(&mut s, &item);
             assert_eq!((model(&s).as_str(), language(&s).as_str()), ("auto", "de"), "{n}");
+            if n < 2 {
+                assert_eq!(again(&mut s)["model"], "auto", "{n}");
+            }
         }
     }
 }
@@ -3431,6 +3833,55 @@ mod queue_tests {
         assert_eq!(s.shell.asked.as_ref().unwrap(), &[(method.to_owned(), params)]);
         let Gen::Active(a) = &s.speak.gen_ else { panic!() };
         assert_eq!((&a.voice_id, &a.voice, &a.lang, a.item), (&voice.id, &voice.name, &lang, 1));
+    }
+
+    #[test]
+    fn the_request_is_what_generate_adds_with_the_model_that_auto_takes() {
+        for (chosen, reader) in [("auto", "omnivoice"), ("voxcpm", "voxcpm")] {
+            let mut s = typed();
+            demo_models(&mut s);
+            s.speak.model = chosen.into();
+            let (new, model) = request(&s, false).unwrap();
+            assert_eq!((&new.params["model"], model.as_str()), (&json!(chosen), reader));
+            generate(&mut s);
+            let item = &s.queue.items[0];
+            assert_eq!((&new.params, &new.text, &new.preset), (&item.params, &item.text, &item.preset));
+        }
+    }
+
+    #[test]
+    fn in_commercial_mode_the_request_names_a_model_that_may_be_sold_and_no_exact_stress() {
+        let mut s = typed();
+        demo_models(&mut s);
+        s.shell.speech_models.iter_mut().find(|m| m.id == "zonos").unwrap().auto = vec!["uk".into()];
+        set_language(&mut s, "uk");
+        (s.speak.model, s.speak.exact_stress) = ("auto".into(), true);
+        let asked = |s: &AppState| {
+            let (new, model) = request(s, false).unwrap();
+            (model, new.params["exact_stress"].clone())
+        };
+        assert_eq!(asked(&s), ("omnivoice".into(), json!(true)));
+        licence::demo(&mut s, true, true);
+        assert_eq!(asked(&s), ("zonos".into(), json!(false)));
+    }
+
+    #[test]
+    fn there_is_no_request_where_generate_adds_nothing() {
+        let empty: fn(&mut AppState) = |s| s.speak.text = TextEdit::new("  ");
+        let no_voice: fn(&mut AppState) = |s| s.shell.active_voice = None;
+        let no_engine: fn(&mut AppState) =
+            |s| s.shell.set_engine(EngineStatus::Stopped { code: None, detail: Said::default() });
+        let unknown_origin: fn(&mut AppState) = |s| {
+            licence::demo(s, true, true);
+            s.shell.voices.iter_mut().for_each(|v| v.origin_unknown = true);
+        };
+        for (n, change) in [empty, no_voice, no_engine, unknown_origin].into_iter().enumerate() {
+            let mut s = typed();
+            change(&mut s);
+            assert!(request(&s, false).is_none(), "{n}");
+            generate(&mut s);
+            assert!(s.queue.items.is_empty(), "{n}");
+        }
     }
 
     #[test]
@@ -3616,6 +4067,1498 @@ mod queue_tests {
             cancel(&mut s);
             assert_eq!(s.playbar.now.is_none(), stops);
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "appstore")))]
+pub(super) mod away_tests {
+    use super::*;
+    use crate::i18n::{Lang, set_for_thread};
+    use crate::ui::cloud::chooser::tests::{ORDER_CHANGED, asks_in_the_menu, says_why};
+    use mimvox_licence::cloud::Supply;
+    use rune::runtime::{Env, Runtime};
+
+    pub const PRICE_CHANGED: &str = "The price changed. Choose again.";
+
+    /// `n` characters without a line end: one part, so one offer.
+    pub fn one_part(n: usize) -> String {
+        let mut text: String = "abcd ".chars().cycle().take(n - 1).collect();
+        text.push('.');
+        text
+    }
+
+    fn typed(text: &str) -> AppState {
+        set_for_thread(Lang::En);
+        let mut s = AppState::default();
+        scene_typed(&mut s);
+        demo_models(&mut s);
+        s.speak.model = "zonos".into();
+        s.speak.text = TextEdit::new(text);
+        s.shell.asked = Some(Vec::new());
+        s
+    }
+
+    fn ready(text: &str) -> AppState {
+        let mut s = typed(text);
+        cloud::demo(&mut s);
+        (s.speak.in_cloud, s.speak.cloud_model) = (true, "zonos".into());
+        s
+    }
+
+    fn ready_here(text: &str) -> AppState {
+        let mut s = ready(text);
+        s.speak.in_cloud = false;
+        s
+    }
+
+    /// The cloud is chosen, and the user agreed to its text before.
+    pub fn chosen(text: &str) -> AppState {
+        let mut s = ready(text);
+        s.settings.cloud_consent.insert(cloud::Kind::Speak, 1);
+        pick_place(&mut s, Where::Cloud { tier: 0 });
+        seen(&mut s);
+        s
+    }
+
+    /// As after a frame that the user had time to read.
+    pub fn seen(s: &mut AppState) {
+        let _ = action_bar(s, Palette::new());
+        s.speak.chooser.demo_read();
+    }
+
+    fn window(s: AppState) -> Runtime<AppState> {
+        let text = rune::text::TextSystem::new(&[crate::NOTO_REGULAR, crate::NOTO_BOLD], ("Noto Sans", "Noto Sans"));
+        let mut rt = Runtime::with_text(s, crate::ui::view, (1040.0, 700.0), Env::new(true, 1.0), text);
+        rt.poll = Some(|s, _, tx| {
+            shell::settle(s, tx);
+            false
+        });
+        draw(&mut rt);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<AppState>, times: usize) {
+        rt.update(|s, _| (0..times).for_each(|_| generate(s)));
+        draw_once(rt);
+    }
+
+    fn draw_once(rt: &mut Runtime<AppState>) {
+        rt.frame(0.02);
+    }
+
+    pub fn choose(s: &mut AppState, place: Where) {
+        pick_place(s, place);
+        seen(s);
+    }
+
+    pub fn made(s: &AppState) -> Vec<&str> {
+        s.queue.items.iter().map(|item| if item.away.is_some() { "cloud" } else { "here" }).collect()
+    }
+
+    /// Long enough for the next press to count.
+    fn draw(rt: &mut Runtime<AppState>) {
+        rt.frame(0.0);
+        rt.frame(0.6);
+        for _ in 0..40 {
+            if !rt.frame(0.1) {
+                break;
+            }
+        }
+    }
+
+    fn click(rt: &mut Runtime<AppState>, key: &str) {
+        rt.click(key);
+        draw(rt);
+    }
+
+    fn has(rt: &Runtime<AppState>, key: &str) -> bool {
+        rt.elements().iter().any(|e| e.path.rsplit('/').next() == Some(key))
+    }
+
+    /// The texts inside the element `key`.
+    fn said(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
+        let inside = |path: &str| path.split('/').any(|part| part == key);
+        rt.elements().into_iter().filter(|e| inside(&e.path)).filter_map(|e| e.text).collect()
+    }
+
+    pub fn toasts(s: &AppState) -> Vec<&str> {
+        s.shell.toasts.iter().map(|toast| toast.text.as_str()).collect()
+    }
+
+    pub fn raise_the_price(s: &mut AppState) {
+        s.cloud.prices.as_mut().unwrap().rows[0].per_million[0] = 30_000;
+    }
+
+    #[test]
+    fn without_the_cloud_the_bar_is_as_before() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let bar = |change: fn(&mut AppState)| {
+            let mut s = ready(&one_part(56_000));
+            change(&mut s);
+            assert!(!has(&window(typed("Hello.")), "where"));
+            let rt = window(s);
+            assert!(!has(&rt, "where"));
+            let inside = |path: &str| path.contains("/bar-idle");
+            rt.elements().into_iter().filter(|e| inside(&e.path)).map(|e| (e.path, e.text)).collect::<Vec<_>>()
+        };
+        let before: Vec<_> = {
+            let rt = window(typed(&one_part(56_000)));
+            rt.elements().into_iter().filter(|e| e.path.contains("/bar-idle")).map(|e| (e.path, e.text)).collect()
+        };
+        assert!(before.len() > 3);
+        assert_eq!(bar(cloud::demo_closed), before);
+        assert_eq!(bar(licence::demo_none), before, "the cloud is open, and there is no licence");
+    }
+
+    #[test]
+    fn the_menu_says_why_the_cloud_does_not_take_the_text() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        type Change = fn(&mut AppState);
+        let long: Change = |s| s.speak.text = TextEdit::new(one_part(56_000));
+        let cases: [(Change, &str, Change); 6] = [
+            (
+                |s| s.speak.text = TextEdit::new("  "),
+                "The cloud takes a text of 2,000 characters or more. Write or paste a longer one.",
+                long,
+            ),
+            (
+                |s| s.speak.text = TextEdit::new(one_part(1_999)),
+                "The cloud takes a text of 2,000 characters or more. Write or paste a longer one.",
+                |s| s.speak.text = TextEdit::new(one_part(2_000)),
+            ),
+            (
+                |s| s.shell.active_voice = None,
+                "Add a voice first (from files or by reading aloud), or pick one at the top right.",
+                |s| s.shell.active_voice = Some(s.shell.voices[0].id.clone()),
+            ),
+            (
+                |s| s.shell.voices[0].not_commercial = true,
+                "Choose another voice: this one is for personal use only.",
+                |s| s.shell.voices[0].not_commercial = false,
+            ),
+            (
+                |s| s.shell.voices[0].origin_unknown = true,
+                "Mimvox does not know whether a model made this voice. Answer the question, then choose the cloud.",
+                |s| s.shell.voices[0].origin_unknown = false,
+            ),
+            (
+                |s| s.shell.set_engine(EngineStatus::Stopped { code: None, detail: Said::default() }),
+                "The engine is not running. Press Retry above.",
+                |s| s.shell.set_engine(EngineStatus::Ready { device: None, tts: None, rvc: None }),
+            ),
+        ];
+        for (change, why, mended) in cases {
+            let mut s = ready(&one_part(56_000));
+            change(&mut s);
+            says_why(&mut window(s), "speak-where", why, mended);
+        }
+    }
+
+    #[test]
+    fn a_voice_of_unknown_origin_is_asked_about_in_the_menu() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready(&one_part(56_000));
+        s.shell.voices[0].origin_unknown = true;
+        asks_in_the_menu(&mut window(s), "speak-where");
+
+        let mut s = ready(&one_part(56_000));
+        s.shell.voices[0].origin_unknown = true;
+        s.shell.set_engine(EngineStatus::Starting { since: 0.0 });
+        let mut rt = window(s);
+        click(&mut rt, "where");
+        assert_eq!(said(&rt, "speak-where-note"), [t("speak.wait_engine")]);
+        assert!(!has(&rt, "speak-where-origin"), "no engine takes the answer");
+    }
+
+    #[test]
+    fn a_double_click_makes_a_text_of_any_length_once() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for size in [100, 56_000] {
+            let mut rt = window(ready_here(&one_part(size)));
+            rt.click("generate");
+            rt.update(|s, _| making(s, 1, &[]));
+            draw_once(&mut rt);
+            rt.click("add-to-queue");
+            assert_eq!(made(&rt.state), ["here"], "{size}");
+            draw(&mut rt);
+            click(&mut rt, "add-to-queue");
+            assert_eq!(made(&rt.state), ["here", "here"], "{size}");
+        }
+    }
+
+    #[test]
+    fn without_a_voice_the_bar_keeps_the_button_that_adds_one() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready(&one_part(56_000));
+        s.shell.active_voice = None;
+        let rt = window(s);
+        assert!(has(&rt, "where") && has(&rt, "go-record"));
+    }
+
+    #[test]
+    fn a_short_text_that_is_being_made_leaves_the_bar_as_it_was() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(ready("Hello."));
+        click(&mut rt, "where");
+        rt.update(|s, _| making(s, 1, &[]));
+        draw(&mut rt);
+        assert!(has(&rt, "stop") && !has(&rt, "where") && !rt.state.speak.chooser.choosing);
+    }
+
+    #[test]
+    fn in_personal_mode_the_menu_has_no_credits_and_says_why() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready(&one_part(56_000));
+        licence::demo(&mut s, true, false);
+        let mut rt = window(s);
+        assert_eq!(said(&rt, "where"), ["This computer"]);
+        click(&mut rt, "where");
+        assert_eq!(said(&rt, "speak-where-note"), ["The cloud works in Commercial mode only."]);
+        assert_eq!(said(&rt, "speak-where-cloud-0"), ["Cloud"]);
+        let _ = rt.try_click("speak-where-cloud-0");
+        draw(&mut rt);
+        assert_eq!(
+            (said(&rt, "where"), said(&rt, "generate")),
+            (vec!["This computer".into()], vec!["Generate".into()])
+        );
+    }
+
+    #[test]
+    fn the_chip_names_the_place_and_nothing_in_the_style_panel_does() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let rt = window(ready_here(&one_part(56_000)));
+        assert_eq!(said(&rt, "where"), ["This computer"]);
+        assert_eq!(said(&rt, "generate"), ["Generate"]);
+        assert!(!said(&rt, "style-panel").iter().any(|text| text.contains("This computer") || text.contains("Cloud")));
+        let rt = window(chosen(&one_part(56_000)));
+        assert_eq!(said(&rt, "where"), ["Cloud · 1,120 credits"]);
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 1,120 credits"]);
+    }
+
+    #[test]
+    fn the_menu_lists_this_computer_and_each_offer_with_time_and_credits() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready_here(&one_part(56_000));
+        let preset = crate::ui::book::preset(&s, crate::ui::book::Job::Speak);
+        s.book.rates.insert(preset, 0.5);
+        let mut rt = window(s);
+        click(&mut rt, "where");
+        assert!(rt.state.speak.chooser.choosing);
+        assert_eq!(rt.state.cloud.asked, 1);
+        // 11,200 words at 2.6 a second, made in half that time.
+        assert_eq!(said(&rt, "speak-where-here"), ["This computer", "free", "about 36\u{a0}min"]);
+        assert_eq!(
+            said(&rt, "speak-where-cloud-0"),
+            ["Cloud", "1,120 credits", "about 5\u{a0}min", "start 2\u{a0}min", "work 3\u{a0}min"]
+        );
+        assert!(!has(&rt, "speak-where-cloud-1"));
+        assert_eq!(said(&rt, "cloud-balance"), ["5,300 credits", "Buy more"]);
+        click(&mut rt, "speak-where-cloud-0");
+        assert_eq!(
+            (rt.state.speak.chooser.place(), rt.state.speak.chooser.choosing),
+            (Where::Cloud { tier: 0 }, false)
+        );
+        assert!(rt.state.queue.items.is_empty());
+    }
+
+    #[test]
+    fn a_text_of_more_parts_has_an_offer_for_each_speed() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready(&format!("{}\n", one_part(6_999)).repeat(8));
+        s.cloud.prices.as_mut().unwrap().rows[0].secs_per_unit = 0.02;
+        let mut rt = window(s);
+        click(&mut rt, "where");
+        let row = |tier: &str| said(&rt, &format!("speak-where-cloud-{tier}"));
+        assert_eq!([&row("0")[1], &row("1")[1], &row("2")[1]], ["1,120 credits", "2,240 credits", "4,480 credits"]);
+        assert_eq!([&row("1")[0], &row("2")[0]], ["Cloud, faster", "Cloud, fastest"]);
+    }
+
+    #[test]
+    fn an_offer_the_balance_cannot_pay_is_off() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = ready(&one_part(56_000));
+        s.cloud.balance = Some(1_119);
+        let mut rt = window(s);
+        click(&mut rt, "where");
+        assert_eq!(
+            said(&rt, "speak-where-cloud-0"),
+            [
+                "Cloud",
+                "1,120 credits",
+                "about 5\u{a0}min",
+                "start 2\u{a0}min",
+                "work 3\u{a0}min",
+                "Not enough credits: you have 1,119.",
+            ]
+        );
+        let _ = rt.try_click("speak-where-cloud-0");
+        draw(&mut rt);
+        assert_eq!((rt.state.speak.chooser.place(), rt.state.speak.chooser.choosing), (Where::Cloud { tier: 0 }, true));
+    }
+
+    #[test]
+    fn a_text_that_the_balance_no_longer_covers_is_not_sent() {
+        let mut s = chosen(&one_part(58_000));
+        s.cloud.balance = Some(1_130);
+        settle(&mut s);
+        seen(&mut s);
+        generate(&mut s);
+        assert!(s.queue.items.is_empty());
+        assert_eq!(toasts(&s), ["Not enough credits: you have 1,130."]);
+        assert_eq!((s.speak.chooser.place(), s.speak.chooser.choosing), (Where::Here, true));
+    }
+
+    #[test]
+    fn generate_with_the_cloud_chosen_adds_a_cloud_item_and_the_cloud_stays_chosen() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        click(&mut rt, "generate");
+        let items = &rt.state.queue.items;
+        let away = items[0].away.as_ref().unwrap();
+        assert_eq!((items.len(), away.tier, away.credits, away.model.as_str()), (1, 0, 1_120, "zonos"));
+        assert_eq!(said(&rt, "where"), ["Cloud · 1,120 credits"]);
+        click(&mut rt, "where");
+        click(&mut rt, "speak-where-here");
+        assert_eq!(said(&rt, "generate"), ["Generate"]);
+        click(&mut rt, "generate");
+        let elsewhere: Vec<bool> = rt.state.queue.items.iter().map(|i| i.away.is_some()).collect();
+        assert_eq!(elsewhere, [true, false]);
+    }
+
+    /// ZONOS3-Small, which this computer cannot run, is picked for the text.
+    fn small(text: &str) -> AppState {
+        let mut s = ready(text);
+        voicemodels::demo_missing(&mut s);
+        s.speak.cloud_model = "zonos_small".into();
+        s.settings.cloud_consent.insert(cloud::Kind::Speak, 1);
+        s
+    }
+
+    #[test]
+    fn the_place_by_the_button_changes_the_models_and_what_the_button_does() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = small(&one_part(56_000));
+        (s.speak.in_cloud, s.speak.model) = (false, "chatterbox".into());
+        let mut rt = window(s);
+        assert_eq!(
+            (said(&rt, "where"), said(&rt, "speak-model-chip")),
+            (vec!["This computer".into()], vec!["Chatterbox".into()])
+        );
+
+        click(&mut rt, "where");
+        assert_eq!(said(&rt, "speak-where-cloud-0")[..2], ["Cloud", "192 credits"], "the price of the cloud's model");
+        click(&mut rt, "speak-where-cloud-0");
+        assert_eq!(said(&rt, "speak-model-chip"), ["ZONOS3-Small"]);
+        assert_eq!((rt.state.speak.model.as_str(), model(&rt.state).as_str()), ("chatterbox", "zonos_small"));
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 192 credits"]);
+        click(&mut rt, "generate");
+        assert_eq!(rt.state.queue.items[0].away.as_ref().unwrap().model, "zonos_small");
+
+        click(&mut rt, "where");
+        click(&mut rt, "speak-where-here");
+        assert_eq!(model(&rt.state), "chatterbox");
+        click(&mut rt, "generate");
+        assert_eq!(made(&rt.state), ["cloud", "here"]);
+    }
+
+    /// Else the press that chose a speed would choose it for something else.
+    #[test]
+    fn the_order_is_the_same_whichever_place_is_chosen() {
+        let mut s = three_models(&format!("{}\n", one_part(20_000)).repeat(6));
+        s.shell.zero_shot_vc = true;
+        s.shell.voices[0].language = "de".into();
+        s.speak.native_accent = true;
+        set_language(&mut s, "en");
+        for id in ["zonos", "dots", "chatterbox", "auto"] {
+            s.speak.model = id.into();
+            let orders = [false, true].map(|is_cloud| {
+                read_in(&mut s, is_cloud);
+                order(&s).unwrap()
+            });
+            assert_eq!(orders[0], orders[1], "{id}");
+        }
+        for row in &mut s.cloud.prices.as_mut().unwrap().rows {
+            row.secs_per_unit = 0.05;
+        }
+        read_in(&mut s, false);
+        pick_place(&mut s, Where::Cloud { tier: 2 });
+        settle(&mut s);
+        assert_eq!((s.speak.chooser.place(), toasts(&s).len()), (Where::Cloud { tier: 2 }, 0));
+    }
+
+    #[test]
+    fn a_chosen_place_is_named_also_while_the_text_is_too_short_for_it() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(ready("Hello."));
+        assert_eq!((said(&rt, "where"), said(&rt, "generate")), (vec!["Cloud".into()], vec!["Generate".into()]));
+        assert!(said(&rt, "speak-not-here")[0].starts_with("The cloud takes a text of 2,000 characters or more."));
+        click(&mut rt, "where");
+        click(&mut rt, "speak-where-here");
+        click(&mut rt, "generate");
+        assert_eq!(made(&rt.state), ["here"]);
+    }
+
+    #[test]
+    fn the_same_model_is_chosen_for_each_place() {
+        let mut s = ready("Hello.");
+        assert_eq!((s.speak.model.as_str(), s.speak.cloud_model.as_str()), ("zonos", "zonos"));
+        s.speak.model_menu = true;
+        pick_model(&mut s, "auto");
+        assert_eq!((s.speak.model.as_str(), s.speak.cloud_model.as_str()), ("zonos", "auto"));
+        read_in(&mut s, false);
+        pick_model(&mut s, "voxcpm");
+        assert_eq!((s.speak.model.as_str(), s.speak.cloud_model.as_str()), ("voxcpm", "auto"));
+    }
+
+    /// The cloud also has a dearer model, and one that reads English alone.
+    fn three_models(text: &str) -> AppState {
+        let mut s = small(text);
+        let rows = &mut s.cloud.prices.as_mut().unwrap().rows;
+        for (model, per_million) in [("dots", 30_000), ("chatterbox", 90_000)] {
+            let mut row = rows[0].clone();
+            (row.model, row.per_million) = (model.into(), vec![per_million; 3]);
+            rows.push(row);
+        }
+        s.speak.cloud_model = "auto".into();
+        s
+    }
+
+    #[test]
+    fn auto_in_the_cloud_takes_the_cheapest_of_the_clearest_and_names_it() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = three_models(&one_part(10_000));
+        assert_eq!((model(&s).as_str(), reads(&s, "en").as_str()), ("auto", "zonos"));
+        let zonos = s.shell.speech_models.iter_mut().find(|m| m.id == "zonos").unwrap();
+        zonos.quality.insert("en".into(), "fair".into());
+        assert_eq!(reads(&s, "en"), "dots");
+        let mut rt = window(s);
+        assert_eq!(said(&rt, "speak-model-chip"), ["Auto · dots.tts"]);
+        click(&mut rt, "generate");
+        let item = &rt.state.queue.items[0];
+        assert_eq!((item.away.as_ref().unwrap().model.as_str(), &item.params["model"]), ("dots", &json!("dots")));
+    }
+
+    /// `quality` of the models that the cloud has besides ZONOS3-Small, the cheapest first.
+    fn rated(quality: [Option<&str>; 3]) -> AppState {
+        let mut s = three_models(&one_part(10_000));
+        for (id, quality) in ["zonos", "dots", "chatterbox"].into_iter().zip(quality) {
+            let model = s.shell.speech_models.iter_mut().find(|m| m.id == id).unwrap();
+            match quality {
+                Some(quality) => drop(model.quality.insert("en".into(), quality.into())),
+                None => drop(model.quality.remove("en")),
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn auto_in_the_cloud_takes_the_best_and_a_tested_model_before_an_untested_one() {
+        let picks = |quality| voicemodels::cloud_auto(&rated(quality), "en").unwrap().to_owned();
+        assert_eq!(picks([Some("fair"), Some("good"), Some("good")]), "dots", "the cheaper of the best");
+        assert_eq!(picks([None, None, Some("weak")]), "chatterbox", "tested, though weak");
+        let mut s = rated([None, None, None]);
+        let cheapest = voicemodels::of_cloud(&s)[0].id().to_owned();
+        assert_eq!(voicemodels::cloud_auto(&s, "en"), Some(cheapest.as_str()), "nothing is tested");
+        s.shell.speech_models.clear();
+        assert_eq!(voicemodels::cloud_auto(&s, "en"), Some("zonos_small"), "it is alone");
+    }
+
+    #[test]
+    fn auto_in_the_cloud_also_takes_a_model_that_is_not_installed() {
+        let mut s = rated([Some("fair"), None, Some("fair")]);
+        let mut dots = s.shell.speech_models_missing[0].clone();
+        (dots.id, dots.needs) = ("dots".into(), None);
+        dots.quality.insert("en".into(), "good".into());
+        s.shell.speech_models.retain(|m| m.id != "dots");
+        s.shell.speech_models_missing.push(dots);
+        assert_eq!(voicemodels::cloud_auto(&s, "en"), Some("dots"));
+    }
+
+    #[test]
+    fn the_clouds_models_have_their_price_and_those_that_do_not_speak_the_language_say_so() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = three_models(&one_part(10_000));
+        set_language(&mut s, "uk");
+        s.speak.model_menu = true;
+        assert_eq!(model_ids(&s, "uk"), ["auto", "zonos_small", "zonos", "dots", "chatterbox"]);
+        let mut rt = window(s);
+        assert!(
+            said(&rt, "speak-model-dots").contains(&"300 credits".to_owned()),
+            "{:?}",
+            said(&rt, "speak-model-dots")
+        );
+        assert!(said(&rt, "speak-model-chatterbox").contains(&"Chatterbox does not speak Ukrainian.".to_owned()));
+        assert!(said(&rt, "speak-model-dots").contains(&"53 languages, close to the voice".to_owned()));
+        let _ = rt.try_click("speak-model-chatterbox");
+        assert_eq!(rt.state.speak.cloud_model, "auto");
+        click(&mut rt, "speak-model-dots");
+        assert_eq!(rt.state.speak.cloud_model, "dots");
+        rt.update(|s, _| {
+            s.speak.cloud_model = "chatterbox".into();
+            s.speak.text = TextEdit::new("");
+            s.speak.model_menu = true;
+        });
+        draw(&mut rt);
+        assert!(said(&rt, "screen-Speak").contains(&"Chatterbox does not speak Ukrainian: Auto reads it.".to_owned()));
+        assert!(said(&rt, "speak-model-dots").iter().any(|text| text.starts_with("from ")));
+    }
+
+    #[test]
+    fn small_is_marked_as_very_heavy_on_this_computer_and_the_cloud_is_advised() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        const NEEDS: &str = "It needs Linux and an NVIDIA H100-class graphics card.";
+        let mut s = small("Hello.");
+        (s.speak.in_cloud, s.speak.model_menu) = (false, true);
+        let row = |s: AppState| said(&window(s), "speak-model-zonos_small");
+        let mut installed = s.shell.speech_models[0].clone();
+        installed.id = "zonos_small".into();
+        let said = row(s);
+        assert!(said.contains(&"Very heavy".to_owned()), "{said:?}");
+        assert!(said.contains(&format!("{NEEDS} The cloud is the better place for it.")), "{said:?}");
+        let mut s = small("Hello.");
+        (s.speak.in_cloud, s.speak.model_menu) = (false, true);
+        s.shell.speech_models_missing.clear();
+        s.shell.speech_models.push(installed);
+        assert!(row(s).contains(&"Very heavy".to_owned()), "also where it is installed");
+    }
+
+    #[test]
+    fn the_switch_to_the_cloud_says_that_no_card_is_free_and_a_press_after_the_last_one_went_is_refused_once() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        const NONE: &str = "No graphics card is free right now, and it is not known how long the wait is. You can \
+                            still send this. Nothing is charged until the work starts.";
+        let ready = |workers| {
+            let mut s = ready(&one_part(56_000));
+            s.settings.cloud_consent.insert(cloud::Kind::Speak, 1);
+            cloud::demo_supply(&mut s, Some(Supply { workers, usual_s: None }));
+            s
+        };
+        let mut rt = window(ready(0));
+        assert_eq!(said(&rt, "speak-no-card"), [NONE], "no menu was opened");
+        click(&mut rt, "generate");
+        assert_eq!((rt.state.queue.items.len(), toasts(&rt.state).len()), (1, 0), "it was told");
+
+        let mut rt = window(ready(3));
+        assert!(said(&rt, "speak-no-card").is_empty());
+        rt.update(|s, _| cloud::demo_supply(s, Some(Supply { workers: 0, usual_s: None })));
+        draw(&mut rt);
+        click(&mut rt, "generate");
+        assert_eq!((rt.state.queue.items.len(), toasts(&rt.state)), (0, vec![t("cloud.no_card_now").as_str()]));
+        assert!(rt.state.speak.chooser.choosing);
+        click(&mut rt, "speak-where-cloud-0");
+        click(&mut rt, "generate");
+        assert_eq!(rt.state.queue.items.len(), 1);
+    }
+
+    #[test]
+    fn a_text_that_pays_mostly_for_the_start_says_so_beside_the_button() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(only_cloud(&one_part(5_000)));
+        let dear = "Expensive for such a short text: starting the machine alone costs 63 credits. It pays off from about \
+                    36\u{a0}min of speech.";
+        assert_eq!(said(&rt, "speak-dear"), [dear]);
+        rt.update(|s, _| s.speak.text = TextEdit::new(one_part(28_000)));
+        draw(&mut rt);
+        assert_eq!(rt.state.speak.chooser.place(), Where::Cloud { tier: 0 });
+        assert!(said(&rt, "speak-dear").is_empty());
+    }
+
+    #[test]
+    fn the_fastest_speed_that_costs_little_more_is_chosen_by_itself() {
+        let text = format!("{}\n", one_part(20_000)).repeat(6);
+        for (base, tier) in [([100, 300, 500], 0), ([100, 110, 500], 1), ([100, 110, 120], 2)] {
+            let mut s = only_cloud(&text);
+            let rows = &mut s.cloud.prices.as_mut().unwrap().rows;
+            let row = rows.iter_mut().find(|row| row.model == "zonos_small").unwrap();
+            let mut told = json!(*row);
+            (told["base"], told["per_million"]) = (json!(base), json!([1_000, 1_000, 1_000]));
+            told["secs_per_unit"] = json!(0.05);
+            *row = serde_json::from_value(told).unwrap();
+            settle(&mut s);
+            assert_eq!(s.speak.chooser.place(), Where::Cloud { tier }, "{base:?}");
+        }
+    }
+
+    #[test]
+    fn this_computer_cannot_be_chosen_where_it_has_no_model_and_says_why() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(only_cloud(&one_part(56_000)));
+        click(&mut rt, "where");
+        let here = said(&rt, "speak-where-here");
+        assert!(here[1].starts_with("No model installed on this computer may read"), "{here:?}");
+        let _ = rt.try_click("speak-where-here");
+        draw(&mut rt);
+        assert_eq!(rt.state.speak.chooser.place(), Where::Cloud { tier: 0 });
+    }
+
+    #[test]
+    fn the_cloud_reads_also_when_no_model_at_all_is_installed() {
+        let mut s = small(&one_part(56_000));
+        s.shell.speech_models.clear();
+        choose(&mut s, Where::Cloud { tier: 0 });
+        generate(&mut s);
+        assert_eq!((made(&s), s.queue.items[0].away.as_ref().unwrap().model.as_str()), (vec!["cloud"], "zonos_small"));
+    }
+
+    /// Commercial mode leaves out the only installed model.
+    fn only_cloud(text: &str) -> AppState {
+        let mut s = small(text);
+        (s.speak.in_cloud, s.speak.model) = (false, "auto".into());
+        s.shell.speech_models.clear();
+        s
+    }
+
+    #[test]
+    fn where_only_the_cloud_can_read_it_is_chosen_without_a_press() {
+        let mut s = only_cloud("Hello.");
+        s.speak.cloud_model = "auto".into();
+        assert_eq!((model(&s).as_str(), reads(&s, "en").as_str()), ("auto", "zonos_small"));
+        cloud::demo_closed(&mut s);
+        assert_eq!((model(&s).as_str(), reads(&s, "en").as_str()), ("auto", "auto"));
+        let mut s = only_cloud("Hello.");
+        demo_models(&mut s);
+        assert!(voicemodels::in_cloud(&s, "en").is_none(), "a model is installed");
+    }
+
+    #[test]
+    fn where_only_the_cloud_can_read_one_press_sends_the_text() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(only_cloud(&one_part(56_000)));
+        assert_eq!(rt.state.speak.chooser.place(), Where::Cloud { tier: 0 });
+        assert!(said(&rt, "generate")[0].starts_with("Send to the cloud"), "{:?}", said(&rt, "generate"));
+        click(&mut rt, "generate");
+        assert_eq!(made(&rt.state), ["cloud"]);
+        assert_eq!(rt.state.queue.items[0].away.as_ref().unwrap().model, "zonos_small");
+    }
+
+    #[test]
+    fn where_only_the_cloud_can_read_an_edit_keeps_the_cloud_and_a_short_text_says_why_not() {
+        let mut s = only_cloud(&one_part(56_000));
+        settle(&mut s);
+        s.speak.text = TextEdit::new(one_part(58_000));
+        settle(&mut s);
+        assert_eq!((s.speak.chooser.place(), toasts(&s).len()), (Where::Cloud { tier: 0 }, 0));
+        s.speak.text = TextEdit::new("Hello.");
+        settle(&mut s);
+        let why = "The cloud takes a text of 2,000 characters or more. Write or paste a longer one.";
+        assert_eq!(s.speak.chooser.place(), Where::Here);
+        assert_eq!(s.speak.chooser.why_not_here(&s, order).as_deref(), Some(why));
+    }
+
+    #[test]
+    fn a_waiting_item_whose_model_is_not_installed_holds_nothing_up() {
+        let mut s = typed("Hello.");
+        generate(&mut s);
+        generate(&mut s);
+        let first = s.queue.items[0].id;
+        s.queue.items[0].params["model"] = "zonos_small".into();
+        voicemodels::demo_missing(&mut s);
+        assert!(queue::pump(&mut s));
+        let (method, params) = &s.shell.asked.as_ref().unwrap()[0];
+        assert_eq!((method.as_str(), &params["model"]), ("tts.generate", &"zonos".into()));
+        assert_eq!(s.queue.get(first).unwrap().status, queue::Status::Waiting);
+    }
+
+    #[test]
+    fn an_item_that_is_made_again_waits_while_its_model_is_not_installed() {
+        type Again = fn(&mut AppState, u64);
+        let again: [(bool, Again); 3] =
+            [(false, queue::retry), (false, |s, _| queue::retry_failed(s)), (true, |s, id| queue::make_here(s, id))];
+        for (n, (was_in_cloud, again)) in again.into_iter().enumerate() {
+            let mut s = small(&one_part(56_000));
+            if was_in_cloud {
+                choose(&mut s, Where::Cloud { tier: 0 });
+            } else {
+                s.speak.in_cloud = false;
+            }
+            generate(&mut s);
+            let id = s.queue.items[0].id;
+            assert_eq!(made(&s), [if was_in_cloud { "cloud" } else { "here" }], "{n}");
+            s.queue.items[0].params["model"] = "zonos_small".into();
+            s.queue.items[0].status = queue::Status::Failed;
+            again(&mut s, id);
+            assert_eq!((made(&s), s.queue.items[0].status), (vec!["here"], queue::Status::Waiting), "{n}");
+            assert!(!queue::pump(&mut s) && s.shell.asked.as_ref().unwrap().is_empty(), "{n}");
+            s.queue.items[0].params["model"] = "zonos".into();
+            assert!(queue::pump(&mut s), "{n}: with an installed model it is made");
+        }
+    }
+
+    #[test]
+    fn a_model_that_can_be_picked_stands_before_the_greyed_ones() {
+        let mut s = small("Hello.");
+        assert_eq!(offered_models(&s, false).iter().rev().take(2).collect::<Vec<_>>(), ["omnivoice", "zonos_small"]);
+        licence::demo_none(&mut s);
+        assert_eq!(offered_models(&s, false).last().unwrap(), "zonos_small");
+    }
+
+    #[test]
+    fn the_languages_of_a_chosen_model_that_is_not_installed_are_offered() {
+        let s = small("Hello.");
+        assert_eq!(model_languages(&s).unwrap(), ["ar", "de", "en", "pl", "uk"]);
+        assert_eq!(model(&s), "zonos_small");
+    }
+
+    /// The engine refuses Auto for a language that no model lists under Auto.
+    #[test]
+    fn a_language_that_only_the_chosen_model_speaks_is_never_sent_with_auto() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = small(&one_part(56_000));
+        s.shell.speech_models_missing[0].languages.push("cy".into());
+        set_language(&mut s, "cy");
+        assert_eq!(cloud_job(&s).unwrap().1.model, "zonos_small");
+        assert_eq!((model(&s), reads(&s, "cy")), ("zonos_small".into(), "zonos_small".into()));
+
+        let mut installed = s.shell.speech_models[0].clone();
+        (installed.id, installed.languages, installed.auto) = ("zonos_small".into(), vec!["cy".into()], Vec::new());
+        s.shell.speech_models_missing.clear();
+        s.shell.speech_models.push(installed);
+        (s.speak.in_cloud, s.speak.model) = (false, "zonos_small".into());
+        generate(&mut s);
+        assert_eq!((made(&s), &s.queue.items[0].params["model"]), (vec!["here"], &"zonos_small".into()));
+    }
+
+    #[test]
+    fn the_menu_advises_a_longer_text_while_the_start_is_most_of_the_price() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (n, advises) in [(3_000, true), (200_000, false)] {
+            let mut s = small(&one_part(n));
+            s.speak.chooser.choosing = true;
+            assert_eq!(has(&window(s), "speak-where-longer"), advises, "{n} characters");
+        }
+    }
+
+    #[test]
+    fn a_text_of_several_parts_is_sold_for_the_credits_on_its_button() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        // Three parts of 2,340: at the second speed each alone would be 94 credits, so 282.
+        for (tier, credits) in [(0, 141), (1, 281)] {
+            let mut s = ready(&format!("{}\n", one_part(2_339)).repeat(3));
+            s.cloud.prices.as_mut().unwrap().rows[0].secs_per_unit = 0.05;
+            s.settings.cloud_consent.insert(cloud::Kind::Speak, 1);
+            pick_place(&mut s, Where::Cloud { tier });
+            let mut rt = window(s);
+            let (_, draft) = cloud_job(&rt.state).unwrap();
+            let offers = cloud::offers(&rt.state, draft.recipe.kind, &draft.model, &draft.parts);
+            assert_eq!(said(&rt, "generate"), [format!("Send to the cloud · {credits} credits")]);
+            click(&mut rt, "generate");
+            let away = rt.state.queue.items[0].away.as_ref().unwrap();
+            assert_eq!((away.parts, away.tier, away.credits), (3, tier, credits));
+            assert_eq!(offers.iter().find(|offer| offer.tier == tier).unwrap().credits, away.credits);
+            assert_ne!(rt.state.speak.chooser.place(), Where::Here);
+        }
+    }
+
+    #[test]
+    fn a_text_too_long_for_the_cloud_has_the_reason_in_the_menu_and_asks_nothing() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for prices in [true, false] {
+            let menu = |n: usize| {
+                let mut s = ready(&one_part(n));
+                if !prices {
+                    s.cloud.prices = None;
+                }
+                let mut rt = window(s);
+                click(&mut rt, "where");
+                assert!(has(&rt, "speak-where-here"));
+                rt
+            };
+            let rt = menu(58_434);
+            assert_eq!((said(&rt, "speak-where-cloud-0").len() > 1, rt.state.cloud.asked > 0), (prices, true));
+            assert!(!has(&rt, "speak-where-note"));
+            let mut rt = menu(58_435);
+            assert_eq!((said(&rt, "speak-where-cloud-0").len() > 1, rt.state.cloud.asked), (false, 0));
+            assert_eq!(said(&rt, "speak-where-note"), ["This is too large for the cloud."]);
+            press(&mut rt, 1);
+            assert!(rt.state.queue.items.is_empty());
+            rt.update(|s, _| (s.speak.in_cloud, s.speak.chooser.choosing) = (false, false));
+            draw(&mut rt);
+            click(&mut rt, "generate");
+            assert_eq!((made(&rt.state), rt.state.cloud.asked), (vec!["here"], 0));
+        }
+    }
+
+    #[test]
+    fn a_text_that_grew_past_the_limit_is_not_sent() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for drawn in [false, true] {
+            let mut rt = window(chosen(&one_part(58_434)));
+            assert_eq!(said(&rt, "generate"), ["Send to the cloud · 1,169 credits"]);
+            rt.update(|s, _| {
+                s.speak.text = TextEdit::new(one_part(58_435));
+                shell::settle(s, &mut Tx::default());
+            });
+            if drawn {
+                draw_once(&mut rt);
+                assert_eq!(said(&rt, "generate"), ["Generate"]);
+            }
+            press(&mut rt, 1);
+            assert!(rt.state.queue.items.is_empty(), "{drawn}");
+            assert_eq!((rt.state.speak.chooser.place(), rt.state.cloud.asked), (Where::Here, 0));
+        }
+        let mut s = chosen(&one_part(58_434));
+        s.speak.text = TextEdit::new(one_part(58_435));
+        generate(&mut s);
+        assert!(s.queue.items.is_empty(), "before the place followed the text");
+        assert_eq!(
+            (toasts(&s), s.speak.chooser.choosing, s.cloud.asked),
+            (vec!["This is too large for the cloud."], true, 0)
+        );
+    }
+
+    #[test]
+    fn what_speak_sends_is_a_row_in_the_queue_tab() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        click(&mut rt, "generate");
+        let id = rt.state.queue.items[0].id;
+        rt.update(|s, _| shell::set_screen(s, Screen::Queue));
+        draw(&mut rt);
+        let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(texts.iter().any(|text| text == "In the cloud"), "{texts:?}");
+        assert!(texts.iter().any(|text| text.contains("Getting ready")), "{texts:?}");
+        assert_eq!(said(&rt, &format!("queue-cloud-credits-{id}")), ["1,120 credits"]);
+        assert!(has(&rt, &format!("queue-cloud-cancel-{id}")));
+    }
+
+    #[test]
+    fn a_price_the_server_refused_takes_the_next_choice_back() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for screen in [Screen::Speak, Screen::Queue] {
+            let mut rt = window(chosen(&one_part(56_000)));
+            click(&mut rt, "generate");
+            rt.update(|s, _| pick_place(s, Where::Cloud { tier: 0 }));
+            draw(&mut rt);
+            rt.update(move |s, _| shell::set_screen(s, screen));
+            draw(&mut rt);
+            rt.update(|s, _| cloud::demo_repriced(s));
+            draw(&mut rt);
+            assert_eq!((rt.state.speak.chooser.place(), made(&rt.state)), (Where::Here, vec!["cloud"]));
+            rt.update(|s, _| shell::set_screen(s, Screen::Speak));
+            draw(&mut rt);
+            assert_eq!(said(&rt, "generate"), ["Generate"]);
+        }
+    }
+
+    #[test]
+    fn what_generate_refuses_or_asks_comes_before_the_consent() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (change, question) in [
+            ((|s| s.speak.text = TextEdit::new("  ")) as fn(&mut AppState), false),
+            (|s| s.shell.active_voice = None, false),
+            (|s| s.shell.voices[0].not_commercial = true, false),
+            (|s| s.shell.voices[0].origin_unknown = true, true),
+        ] {
+            let mut s = chosen(&one_part(56_000));
+            s.settings.cloud_consent.clear();
+            change(&mut s);
+            generate(&mut s);
+            assert!(s.queue.items.is_empty());
+            let rt = window(s);
+            assert_eq!((has(&rt, "cloud-consent"), has(&rt, "licence-origin-yes")), (false, question));
+        }
+    }
+
+    fn asking() -> Runtime<AppState> {
+        let mut s = chosen(&one_part(56_000));
+        s.settings.cloud_consent.clear();
+        let mut rt = window(s);
+        click(&mut rt, "generate");
+        assert!(has(&rt, "cloud-consent"));
+        assert!(rt.state.queue.items.is_empty());
+        rt
+    }
+
+    #[test]
+    fn the_first_cloud_generate_asks_before_anything_is_sent() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = asking();
+        let texts = said(&rt, "cloud-consent");
+        assert_eq!(texts[0], "Send this to the cloud?");
+        assert!(texts[1].contains("or after 7 days."), "{texts:?}");
+        assert_eq!(texts[2], "1,120 credits");
+        click(&mut rt, "cloud-consent-yes");
+        assert!(!has(&rt, "cloud-consent"));
+        assert_eq!((rt.state.queue.items.len(), rt.state.settings.agreed_to(cloud::Kind::Speak)), (1, Some(1)));
+    }
+
+    #[test]
+    fn no_escape_and_a_click_outside_add_nothing_and_keep_the_text() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for close in [
+            (|rt| rt.click("cloud-consent-no")) as fn(&mut Runtime<AppState>),
+            |rt| {
+                rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+            },
+            |rt| {
+                rt.pointer_move(20.0, 600.0);
+                rt.pointer_down(20.0, 600.0);
+                rt.pointer_up(20.0, 600.0);
+            },
+        ] {
+            let mut rt = asking();
+            close(&mut rt);
+            draw(&mut rt);
+            assert!(!has(&rt, "cloud-consent"));
+            assert!(rt.state.queue.items.is_empty());
+            assert_eq!(rt.state.settings.agreed_to(cloud::Kind::Speak), None);
+            assert_eq!(rt.state.speak.text.text, one_part(56_000));
+        }
+    }
+
+    #[test]
+    fn a_yes_checks_everything_again() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (change, toast) in [
+            ((|s| s.shell.voices[0].not_commercial = true) as fn(&mut AppState), t("licence.choose_voice")),
+            (raise_the_price, PRICE_CHANGED.to_owned()),
+            (|s| s.cloud.prices = None, PRICE_CHANGED.to_owned()),
+        ] {
+            let mut rt = asking();
+            rt.update(|s, _| change(s));
+            draw(&mut rt);
+            click(&mut rt, "cloud-consent-yes");
+            assert!(rt.state.queue.items.is_empty());
+            assert_eq!(toasts(&rt.state), [toast.as_str()]);
+        }
+        let mut rt = asking();
+        rt.update(|s, _| s.cloud.prices.as_mut().unwrap().consent = 2);
+        click(&mut rt, "cloud-consent-yes");
+        assert!(rt.state.queue.items.is_empty());
+        assert!(has(&rt, "cloud-consent"), "the text changed while it was read");
+    }
+
+    #[test]
+    fn a_click_after_the_price_changed_sends_nothing_and_opens_the_menu() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        rt.update(|s, _| raise_the_price(s));
+        rt.click("generate");
+        draw(&mut rt);
+        assert!(rt.state.queue.items.is_empty());
+        assert_eq!(toasts(&rt.state), [PRICE_CHANGED]);
+        assert_eq!((rt.state.speak.chooser.place(), rt.state.speak.chooser.choosing), (Where::Cloud { tier: 0 }, true));
+        assert_eq!(said(&rt, "speak-where-cloud-0")[1], "1,680 credits");
+    }
+
+    #[test]
+    fn without_prices_a_click_sends_nothing_and_asks_for_them() {
+        let mut s = chosen(&one_part(56_000));
+        let asked = s.cloud.asked;
+        s.cloud.prices = None;
+        generate(&mut s);
+        assert!(s.queue.items.is_empty());
+        assert_eq!((toasts(&s), s.cloud.asked), (vec![PRICE_CHANGED], asked + 1));
+        assert_eq!((s.speak.chooser.place(), s.speak.chooser.choosing), (Where::Here, true));
+    }
+
+    fn unpriced(text: &str) -> AppState {
+        let mut s = ready(text);
+        s.cloud.prices = None;
+        s
+    }
+
+    #[test]
+    fn the_prices_are_asked_for_once_however_often_the_text_changes() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(unpriced(&one_part(56_000)));
+        assert!(rt.state.cloud.asked > 0);
+        rt.update(|s, _| {
+            cloud::demo_asked(s);
+            s.cloud.asked = 0;
+        });
+        for n in 0..100 {
+            rt.update(|s, _| s.speak.text = TextEdit::new(one_part(56_000 + n)));
+            draw_once(&mut rt);
+        }
+        assert_eq!(rt.state.cloud.asked, 0);
+        click(&mut rt, "where");
+        assert_eq!((rt.state.cloud.asked, rt.state.speak.chooser.choosing), (1, true));
+        draw(&mut rt);
+        assert_eq!(rt.state.cloud.asked, 1);
+    }
+
+    #[test]
+    fn where_the_cloud_is_not_offered_nothing_is_asked() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (change, has_place, items) in [
+            ((|s| licence::demo(s, true, false)) as fn(&mut AppState), true, vec!["here"]),
+            (cloud::demo_closed, false, vec!["here"]),
+            (|s| s.speak.text = TextEdit::new(one_part(1_999)), true, vec![]),
+        ] {
+            let mut s = unpriced(&one_part(56_000));
+            change(&mut s);
+            let mut rt = window(s);
+            assert_eq!(has(&rt, "where"), has_place);
+            press(&mut rt, 1);
+            draw(&mut rt);
+            assert_eq!((rt.state.cloud.asked, made(&rt.state)), (0, items));
+        }
+    }
+
+    #[test]
+    fn the_menu_waits_for_the_prices_and_then_lists_them() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(unpriced(&one_part(56_000)));
+        click(&mut rt, "where");
+        rt.update(|s, _| cloud::demo_asked(s));
+        draw(&mut rt);
+        assert_eq!(said(&rt, "speak-where-note"), ["Asking the cloud…"]);
+        rt.update(|s, _| cloud::demo(s));
+        draw(&mut rt);
+        assert!(said(&rt, "speak-where-cloud-0").len() > 1 && !has(&rt, "speak-where-note"));
+    }
+
+    #[test]
+    fn the_menu_stays_open_when_the_prices_are_asked_for_again() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        click(&mut rt, "where");
+        rt.update(|s, _| {
+            s.cloud.prices = None;
+            cloud::demo_asked(s);
+        });
+        draw(&mut rt);
+        assert_eq!(said(&rt, "speak-where-note"), ["Asking the cloud…"]);
+        assert_eq!(rt.state.speak.chooser.place(), Where::Here);
+    }
+
+    #[test]
+    fn a_double_press_on_send_sends_once_and_makes_nothing_here() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for with_frame in [false, true] {
+            let mut rt = window(chosen(&one_part(56_000)));
+            draw(&mut rt);
+            press(&mut rt, if with_frame { 1 } else { 2 });
+            if with_frame {
+                press(&mut rt, 1);
+            }
+            assert_eq!(made(&rt.state), ["cloud"], "{with_frame}");
+            draw(&mut rt);
+            press(&mut rt, 1);
+            assert_eq!(made(&rt.state), ["cloud", "cloud"], "{with_frame}");
+        }
+    }
+
+    #[test]
+    fn a_double_press_that_is_refused_makes_nothing_here() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for with_frame in [false, true] {
+            let mut rt = window(chosen(&one_part(56_000)));
+            rt.update(|s, _| s.cloud.balance = Some(5));
+            draw(&mut rt);
+            press(&mut rt, if with_frame { 1 } else { 2 });
+            if with_frame {
+                rt.update(|s, _| s.speak.chooser.choosing = false);
+                press(&mut rt, 1);
+            }
+            assert!(rt.state.queue.items.is_empty(), "{with_frame}");
+            assert_eq!(toasts(&rt.state), ["Not enough credits: you have 5."]);
+            rt.update(|s, _| s.speak.chooser.choosing = false);
+            draw(&mut rt);
+            press(&mut rt, 1);
+            assert!(rt.state.queue.items.is_empty(), "{with_frame}");
+            rt.update(|s, _| (s.speak.in_cloud, s.speak.chooser.choosing) = (false, false));
+            draw(&mut rt);
+            press(&mut rt, 1);
+            assert_eq!(made(&rt.state), ["here"], "{with_frame}");
+        }
+    }
+
+    #[test]
+    fn a_double_press_leaves_the_consent_open() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for again in [
+            (|rt| press(rt, 1)) as fn(&mut Runtime<AppState>),
+            |rt| {
+                rt.pointer_move(20.0, 600.0);
+                rt.pointer_down(20.0, 600.0);
+                rt.pointer_up(20.0, 600.0);
+            },
+            |rt| rt.key(KeyEvent { key: Key::Escape, mods: Default::default() }),
+        ] {
+            let mut s = chosen(&one_part(56_000));
+            s.settings.cloud_consent.clear();
+            let mut rt = window(s);
+            draw(&mut rt);
+            press(&mut rt, 1);
+            again(&mut rt);
+            draw_once(&mut rt);
+            assert!(has(&rt, "cloud-consent"));
+            draw(&mut rt);
+            rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+            draw(&mut rt);
+            assert!(!has(&rt, "cloud-consent"));
+            assert!(rt.state.queue.items.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_held_shortcut_adds_one_item() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let enter = || KeyEvent { key: Key::Enter, mods: rune::Mods { cmd: true, ..Default::default() } };
+        let refused: fn(&mut AppState) = |s| s.cloud.balance = Some(5);
+        let long = || chosen(&one_part(56_000));
+        let short: fn(&mut AppState) = |s| *s = typed("Hello.");
+        let sent: fn(&mut AppState) = |_| {};
+        for (change, items) in [(short, vec!["here"]), (sent, vec!["cloud"]), (refused, vec![])] {
+            for focused in [true, false] {
+                let mut s = long();
+                change(&mut s);
+                s.speak.text.focused = focused;
+                let mut rt = window(s);
+                rt.on_key = Some(crate::ui::on_key);
+                rt.key(enter());
+                for _ in 0..40 {
+                    rt.frame(0.05);
+                    rt.update(|s, _| s.speak.chooser.choosing = false);
+                    rt.repeat_key(enter());
+                }
+                draw(&mut rt);
+                assert_eq!(made(&rt.state), items, "focused: {focused}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_double_press_does_not_agree_to_the_consent() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = chosen(&one_part(56_000));
+        s.settings.cloud_consent.clear();
+        let mut rt = window(s);
+        press(&mut rt, 1);
+        rt.click("cloud-consent-yes");
+        draw_once(&mut rt);
+        assert!(has(&rt, "cloud-consent"));
+        assert_eq!((made(&rt.state), rt.state.settings.agreed_to(cloud::Kind::Speak)), (vec![], None));
+        draw(&mut rt);
+        click(&mut rt, "cloud-consent-yes");
+        assert_eq!((made(&rt.state), rt.state.settings.agreed_to(cloud::Kind::Speak)), (vec!["cloud"], Some(1)));
+    }
+
+    #[test]
+    fn a_press_on_stop_as_the_item_ends_makes_nothing_here_either() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = busy();
+        rt.update(|s, _| s.speak.in_cloud = false);
+        draw(&mut rt);
+        let [x, y, w, h] = rect(&rt, "stop");
+        rt.update(|s, _| s.speak.gen_ = Gen::Idle);
+        draw_once(&mut rt);
+        click_at(&mut rt, [x + w / 2.0, y + h / 2.0]);
+        draw_once(&mut rt);
+        assert!(rt.state.queue.items.is_empty());
+        draw(&mut rt);
+        click_at(&mut rt, [x + w / 2.0, y + h / 2.0]);
+        draw_once(&mut rt);
+        assert_eq!(made(&rt.state), ["here"], "the button is there");
+    }
+
+    #[test]
+    fn what_changed_before_the_click_at_the_same_price_is_not_sent() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        type Change = fn(&mut AppState);
+        let changes: [(&str, Change); 6] = [
+            ("voice", |s| crate::ui::voices::select(s, "pro")),
+            ("model", |s| s.speak.cloud_model = "chatterbox".into()),
+            ("language", |s| set_language(s, "de")),
+            ("expressiveness", |s| s.speak.expressiveness = 0.5),
+            ("speed", |s| s.speak.speed = 1.1),
+            ("text", |s| s.speak.text = TextEdit::new(one_part(56_000).replace('b', "z"))),
+        ];
+        for (what, change) in changes {
+            for drawn in [false, true] {
+                let mut s = chosen(&one_part(56_000));
+                let rows = &mut s.cloud.prices.as_mut().unwrap().rows;
+                rows.insert(1, rows[0].clone());
+                rows[1].model = "chatterbox".into();
+                let mut rt = window(s);
+                let before = order(&rt.state).unwrap();
+                rt.update(|s, _| {
+                    change(s);
+                    shell::settle(s, &mut Tx::default());
+                });
+                let after = order(&rt.state).unwrap();
+                assert_eq!((before != after, before.parts()), (true, after.parts()), "{what}");
+                if drawn {
+                    draw_once(&mut rt);
+                }
+                press(&mut rt, 1);
+                let said = if drawn { vec![] } else { vec![ORDER_CHANGED] };
+                assert_eq!((made(&rt.state), toasts(&rt.state)), (vec![], said), "{what} {drawn}");
+                rt.update(|s, _| s.speak.chooser.choosing = false);
+                draw(&mut rt);
+                click(&mut rt, "generate");
+                assert_eq!(made(&rt.state), ["cloud"], "{what}: pressed again");
+            }
+        }
+    }
+
+    #[test]
+    fn without_the_cloud_no_press_is_ignored() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(typed("Hello."));
+        press(&mut rt, 2);
+        press(&mut rt, 1);
+        assert_eq!(made(&rt.state), ["here"; 3]);
+    }
+
+    #[test]
+    fn a_row_of_the_queue_asks_for_what_the_screen_would_have_sent() {
+        let mut s = chosen(&one_part(56_000));
+        let (_, by_screen) = cloud_job(&s).unwrap();
+        let (new, _) = request(&s, false).unwrap();
+        let id = queue::add(&mut s, new);
+        s.speak.text = TextEdit::new("something else");
+        let item = s.queue.get(id).unwrap();
+        let by_row = queue::to_cloud::draft(&s, item, &by_screen.model).unwrap();
+        assert_eq!((by_row.recipe, by_row.parts), (by_screen.recipe, by_screen.parts));
+    }
+
+    #[test]
+    fn a_send_is_not_said_before_the_server_has_answered() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        draw(&mut rt);
+        press(&mut rt, 1);
+        assert_eq!((made(&rt.state), toasts(&rt.state)), (vec!["cloud"], vec![]));
+    }
+
+    #[test]
+    fn a_model_that_changed_before_the_click_does_not_spend_more_than_was_shown() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let dearer = |s: &mut AppState| {
+            let rows = &mut s.cloud.prices.as_mut().unwrap().rows;
+            rows.insert(1, rows[0].clone());
+            (rows[1].model, rows[1].per_million) = ("chatterbox".into(), vec![80_000; 3]);
+        };
+        let change = |s: &mut AppState| {
+            s.speak.cloud_model = "chatterbox".into();
+            shell::settle(s, &mut Tx::default());
+        };
+        let mut s = chosen(&one_part(56_000));
+        dearer(&mut s);
+        let mut rt = window(s);
+        draw(&mut rt);
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 1,120 credits"]);
+        rt.update(|s, _| {
+            change(s);
+            generate(s);
+        });
+        assert!(rt.state.queue.items.is_empty());
+        assert_eq!(toasts(&rt.state), [ORDER_CHANGED]);
+        draw(&mut rt);
+        click(&mut rt, "speak-where-cloud-0");
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 4,480 credits"]);
+        press(&mut rt, 1);
+        assert_eq!(rt.state.queue.items[0].away.as_ref().unwrap().credits, 4_480);
+    }
+
+    /// This computer makes an item, and the cloud is chosen for the text.
+    fn busy() -> Runtime<AppState> {
+        let mut s = chosen(&one_part(56_000));
+        making(&mut s, 1, &[]);
+        let mut rt = window(s);
+        rt.update(|_, _| ());
+        draw(&mut rt);
+        assert_eq!(rt.state.speak.chooser.place(), Where::Cloud { tier: 0 });
+        rt
+    }
+
+    fn rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
+        rt.elements().iter().find(|e| e.path.ends_with(&format!("/{key}"))).unwrap_or_else(|| panic!("no {key}")).rect
+    }
+
+    fn click_at(rt: &mut Runtime<AppState>, [x, y]: [f32; 2]) {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+
+    #[test]
+    fn while_this_computer_is_busy_the_text_can_go_to_the_cloud() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = busy();
+        assert_eq!(said(&rt, "where"), ["Cloud · 1,120 credits"]);
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 1,120 credits"]);
+        assert!(!has(&rt, "add-to-queue"), "one button, and it says where");
+        click(&mut rt, "generate");
+        assert_eq!(made(&rt.state), ["cloud"]);
+        rt.update(|_, _| ());
+        draw(&mut rt);
+        assert!(rt.state.speak.is_generating() && has(&rt, "stop"));
+        assert!(has(&rt, "generate") && !has(&rt, "add-to-queue"));
+        rt.update(|s, _| s.speak.in_cloud = false);
+        draw(&mut rt);
+        assert_eq!((said(&rt, "where"), has(&rt, "generate")), (vec!["This computer".to_owned()], false));
+        click(&mut rt, "add-to-queue");
+        assert_eq!(made(&rt.state), ["cloud", "here"]);
+    }
+
+    #[test]
+    fn a_press_on_stop_as_the_item_ends_sends_and_makes_nothing() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for drawn in [false, true] {
+            let mut rt = busy();
+            let [x, y, w, h] = rect(&rt, "stop");
+            rt.update(|s, _| {
+                s.speak.gen_ = Gen::Idle;
+                shell::settle(s, &mut Tx::default());
+            });
+            if drawn {
+                draw_once(&mut rt);
+                assert_eq!(said(&rt, "generate"), ["Generate"]);
+            }
+            click_at(&mut rt, [x + w / 2.0, y + h / 2.0]);
+            draw_once(&mut rt);
+            assert!(rt.state.queue.items.is_empty(), "{drawn}");
+        }
+    }
+
+    #[test]
+    fn a_choice_does_not_outlive_the_bar_it_was_made_in() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        rt.update(|s, _| {
+            making(s, 1, &[]);
+            shell::settle(s, &mut Tx::default());
+            generate(s);
+        });
+        draw_once(&mut rt);
+        assert!(rt.state.queue.items.is_empty());
+        assert_eq!(rt.state.speak.chooser.place(), Where::Here);
+    }
+
+    #[test]
+    fn the_next_item_leaves_the_choice_and_the_open_menu() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = busy();
+        click(&mut rt, "where");
+        rt.update(|s, _| {
+            s.speak.gen_ = Gen::Idle;
+            settle(s);
+            making(s, 2, &[]);
+            shell::settle(s, &mut Tx::default());
+        });
+        draw(&mut rt);
+        assert!(has(&rt, "speak-where-menu"));
+        assert_eq!((rt.state.speak.chooser.place(), rt.state.speak.chooser.choosing), (Where::Cloud { tier: 0 }, true));
+    }
+
+    #[test]
+    fn an_item_that_ends_under_the_consent_does_not_turn_yes_into_a_local_item() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for (key, items) in [("cloud-consent-yes", vec!["cloud"]), ("cloud-consent-no", vec![])] {
+            let mut rt = busy();
+            rt.update(|s, _| s.settings.cloud_consent.clear());
+            click(&mut rt, "generate");
+            rt.update(|s, _| s.speak.gen_ = Gen::Idle);
+            draw(&mut rt);
+            click(&mut rt, key);
+            assert_eq!(made(&rt.state), items);
+        }
+    }
+
+    #[test]
+    fn stop_stays_where_it_is_and_the_send_button_is_above_it() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        for lang in Lang::ALL {
+            for size in [(1040.0, 620.0), (1040.0, 700.0)] {
+                let bar = |place: Where| {
+                    let mut s = AppState::default();
+                    scene_where_busy(&mut s);
+                    s.speak.in_cloud = place != Where::Here;
+                    pick_place(&mut s, place);
+                    set_for_thread(lang);
+                    let fonts = [crate::NOTO_REGULAR, crate::NOTO_BOLD];
+                    let text = rune::text::TextSystem::new(&fonts, ("Noto Sans", "Noto Sans"));
+                    let mut rt = Runtime::with_text(s, crate::ui::view, size, Env::new(true, 1.0), text);
+                    draw(&mut rt);
+                    rt
+                };
+                let (here, cloud) = (bar(Where::Here), bar(Where::Cloud { tier: 1 }));
+                let (stop, send) = (rect(&cloud, "stop"), rect(&cloud, "generate"));
+                assert_eq!(rect(&here, "stop"), stop, "{lang:?} {size:?}");
+                assert!(send[1] + send[3] <= stop[1], "{lang:?} {size:?}: {send:?} {stop:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hint_does_not_call_a_send_generating() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let hints = |s| said(&window(s), "bar-idle").into_iter().filter(|text| text.contains("Ctrl+Enter")).count();
+        assert_eq!(hints(ready_here(&one_part(56_000))), 1);
+        assert_eq!(hints(chosen(&one_part(56_000))), 0);
+    }
+
+    #[test]
+    fn what_is_gone_at_the_click_sends_nothing() {
+        type Change = fn(&mut AppState);
+        let cases: [(Change, &str); 2] = [
+            (|s| licence::demo(s, true, false), "The cloud works in Commercial mode only."),
+            (|s| s.cloud.prices.as_mut().unwrap().rows.clear(), &t("cloud.no_model")),
+        ];
+        for (change, why) in cases {
+            let mut s = chosen(&one_part(56_000));
+            change(&mut s);
+            generate(&mut s);
+            assert!(s.queue.items.is_empty());
+            assert_eq!((toasts(&s), s.speak.chooser.place()), (vec![why], Where::Here));
+        }
+        let mut s = ready(&format!("{}\n", one_part(6_999)).repeat(8));
+        s.settings.cloud_consent.insert(cloud::Kind::Speak, 1);
+        pick_place(&mut s, Where::Cloud { tier: 2 });
+        seen(&mut s);
+        s.speak.text = TextEdit::new(one_part(56_000));
+        generate(&mut s);
+        assert!(s.queue.items.is_empty(), "one part has one speed");
+        assert_eq!((toasts(&s), s.speak.chooser.place()), (vec![ORDER_CHANGED], Where::Here));
+    }
+
+    #[test]
+    fn a_balance_that_is_not_known_leaves_it_to_the_server() {
+        let mut s = chosen(&one_part(56_000));
+        s.cloud.balance = None;
+        generate(&mut s);
+        assert_eq!(made(&s), ["cloud"]);
+    }
+
+    #[test]
+    fn a_text_that_is_edited_is_sent_for_its_new_price() {
+        let _heavy = crate::ui::CPU_HEAVY.read().unwrap_or_else(|e| e.into_inner());
+        let mut rt = window(chosen(&one_part(56_000)));
+        rt.update(|s, _| s.speak.text = TextEdit::new(one_part(10_000)));
+        draw(&mut rt);
+        assert!(toasts(&rt.state).is_empty());
+        assert_eq!(said(&rt, "generate"), ["Send to the cloud · 200 credits"]);
+        click(&mut rt, "generate");
+        assert_eq!(rt.state.queue.items[0].away.as_ref().unwrap().credits, 200);
+    }
+
+    #[test]
+    fn nothing_is_sent_where_the_price_is_not_on_the_screen() {
+        let enter = KeyEvent { key: Key::Enter, mods: rune::Mods { cmd: true, ..Default::default() } };
+        let mut s = chosen(&one_part(56_000));
+        s.settings.open = true;
+        on_key(&mut s, &enter, &mut Tx::default());
+        assert!(s.queue.items.is_empty(), "under a dialog");
+        s.settings.open = false;
+        for elsewhere in [(|s| s.book.shown = true) as fn(&mut AppState), |s| making(s, 1, &[])] {
+            let mut s = chosen(&one_part(56_000));
+            elsewhere(&mut s);
+            shell::settle(&mut s, &mut Tx::default());
+            seen(&mut s);
+            on_key(&mut s, &enter, &mut Tx::default());
+            assert!(s.queue.items.iter().all(|item| item.away.is_none()));
+        }
+        let mut s = chosen(&one_part(56_000));
+        s.speak.chooser.demo_undrawn();
+        on_key(&mut s, &enter, &mut Tx::default());
+        assert!(s.queue.items.is_empty(), "no frame showed the price");
+        let mut s = chosen(&one_part(56_000));
+        on_key(&mut s, &enter, &mut Tx::default());
+        assert!(s.queue.items[0].away.is_some());
     }
 }
 

@@ -14,6 +14,7 @@ from .. import components, licence, marks
 from ..i18n import t
 from ..registry import EngineError
 from . import names
+from .needs import Needs
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,9 @@ class TtsBackend(abc.ABC):
     copies_accent: bool = True  # False: the reference clip gives only the timbre
     marks: frozenset[str] = frozenset(marks.SPEEDS)
     transcript: bool = False  # clones from the clip and the text said in it
+    at_once: int = 1  # requests it works on together
+    measured: bool = True  # False: Mimvox has not tested it, so Auto never takes it
+    needs: Needs | None = None  # None: any computer Mimvox runs on
     ran_short = False  # ran out of memory: Auto tries the other models first until it is named again
 
     @abc.abstractmethod
@@ -189,7 +193,7 @@ def _rank(backend: TtsBackend, lang: str) -> tuple[int, bool, float]:
 
 
 def best_first(found: list[TtsBackend], lang: str) -> list[TtsBackend]:
-    return sorted((b for b in found if lang in b.languages), key=lambda b: _rank(b, lang))
+    return sorted((b for b in found if b.measured and lang in b.languages), key=lambda b: _rank(b, lang))
 
 
 def missing_designers(backend: TtsBackend, lang: str, exact_stress: bool = True) -> list[TtsBackend]:
@@ -215,6 +219,11 @@ def for_language(lang: str, skip: tuple[str, ...] = ()) -> TtsBackend | None:
     return next((b for b in found if not b.ran_short), found[0] if found else None)
 
 
+def speaks(lang: str) -> bool:
+    """Whether a model here speaks it, also one that ``auto`` never takes."""
+    return any(lang in b.languages and not b.blocked() and b.available() for b in all_backends())
+
+
 def languages() -> set[str]:
     """What the installed models speak."""
     out: set[str] = set()
@@ -225,8 +234,11 @@ def languages() -> set[str]:
 
 
 def advice(lang: str, design: bool = False) -> str | None:
-    """The sentence for a language no model can speak now: a model that did not start, or in Commercial mode which one
-    to install. None when neither applies."""
+    """The sentence for a language Auto finds no model for: one that must be named or did not start, or in Commercial
+    mode which one to install. None when none of these applies."""
+    if not design and speaks(lang) and not for_language(lang):
+        unmeasured = next(b for b in all_backends() if lang in b.languages and not b.blocked() and b.available())
+        return t("tts.model_must_be_named", model=unmeasured.label)
     if failed := next((b for b in all_backends() if b.failed() and lang in b.languages), None):
         return t("tts.model_not_started", model=failed.label)
     if not licence.commercial():
@@ -243,7 +255,7 @@ def advice(lang: str, design: bool = False) -> str | None:
 
 
 def _builtin() -> None:
-    from .clone import CHATTERBOX, DOTS, QWEN, VOXCPM, ZONOS
+    from .clone import CHATTERBOX, DOTS, QWEN, VOXCPM, ZONOS, ZONOS_SMALL
     from .holos import HOLOS
     from .omnivoice import OMNIVOICE
 
@@ -254,3 +266,4 @@ def _builtin() -> None:
     register(ZONOS)
     register(DOTS)
     register(QWEN)
+    register(ZONOS_SMALL)

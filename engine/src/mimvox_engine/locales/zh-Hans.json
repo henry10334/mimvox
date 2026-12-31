@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "本次安装缺少母语参考片段：已改用该声音自己的参考片段朗读。",
   "backends.could_not_prepare": "{model} 无法准备该声音。",
   "backends.could_not_speak": "{model} 无法生成语音。",
+  "backends.needs_card": "{model} 需要 Linux 和至少 {card_gb} GB 显存的 NVIDIA H100 级显卡。这台电脑不具备。请选择其他模型。",
   "backends.prepare_cancelled": "已取消准备声音。",
   "backends.stopped_preparing": "{model} 在准备声音时停止了。",
   "backends.stopped_speaking": "{model} 在生成语音时停止了。",
@@ -15,6 +16,7 @@
   "book.cancelled": "已取消朗读这本书",
   "book.chapter_audio_gone": "这一章的音频已不存在。",
   "book.chapter_file_gone": "“{title}”的音频已不存在。请重新朗读这一章。",
+  "book.chapter_done": "这一章已经朗读过，保存在另一个文件中。",
   "book.chapter_not_finished": "这一章尚未完成。",
   "book.chapters_already_in": "这些章节已在书中。",
   "book.failed_error": "这本书因出错而停止了朗读。",
@@ -324,6 +326,7 @@
   "tts.failed": "生成因出错而失败。",
   "tts.loading": "语音模型仍在载入。请稍后重试。",
   "tts.model_not_installed": "{model} 尚未安装。请在“设置 > 模块”中安装。",
+  "tts.model_must_be_named": "已安装的模型中只有 {model} 支持此语言，但 Mimvox 未测试过它，因此自动选择不会使用它。请自行选择 {model}，或在“设置 > 模块”中安装其他模型。",
   "tts.model_not_started": "{model} 已安装，但未能启动。请重新启动 Mimvox，或选择其他模型。",
   "tts.model_wrong_language": "{model} 不会说{language}。请选择其他模型。",
   "tts.no_model_for_language": "没有已安装的声音模型会说{language}。请在“设置 > 模块”中安装一个。",
@@ -363,6 +366,7 @@
   "watermark.failed": "无法为生成的语音加上 AI 生成标记，因此没有保存。请重试。",
   "watermark.not_checked": "由于出错，无法检查该文件。",
   "worker.description_unclear": "声音模型无法理解这段描述。请换一种说法描述这个声音。",
+  "worker.gpu_unavailable": "显卡无法用于这项工作。",
   "worker.label.holos": "乌克兰语语音（HolosTTS）",
   "worker.label.rvc": "声音匹配（RVC）",
   "worker.label.separate_vocals": "音乐去除",
@@ -384,5 +388,6 @@
   "normox.no_language": "Normox 暂不支持这种语言。",
   "normox.not_installed": "尚未安装 Normox。请运行安装更新。",
   "normox.failed": "Normox 无法更改这段文字。",
-  "normox.offline": "无法下载 Normox。请检查网络连接，然后重试。"
+  "normox.offline": "无法下载 Normox。请检查网络连接，然后重试。",
+  "normox.missing": "此处未安装 Normox 的模型。"
 }

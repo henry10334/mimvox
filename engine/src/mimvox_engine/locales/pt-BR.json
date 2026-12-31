@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "Os clipes de referência nativos estão faltando nesta instalação: ela falou com a referência da própria voz.",
   "backends.could_not_prepare": "O {model} não conseguiu preparar a voz.",
   "backends.could_not_speak": "O {model} não conseguiu gerar a fala.",
+  "backends.needs_card": "{model} precisa de Linux e de uma placa de vídeo NVIDIA da classe H100 com pelo menos {card_gb} GB de memória. Este computador não tem isso. Escolha outro modelo.",
   "backends.prepare_cancelled": "A preparação da voz foi cancelada.",
   "backends.stopped_preparing": "O {model} parou enquanto preparava a voz.",
   "backends.stopped_speaking": "O {model} parou enquanto gerava a fala.",
@@ -15,6 +16,7 @@
   "book.cancelled": "o livro foi cancelado",
   "book.chapter_audio_gone": "O áudio deste capítulo não existe mais.",
   "book.chapter_file_gone": "O áudio de “{title}” não existe mais. Leia esse capítulo de novo.",
+  "book.chapter_done": "Este capítulo já foi lido, em outro arquivo.",
   "book.chapter_not_finished": "Este capítulo ainda não está pronto.",
   "book.chapters_already_in": "Estes capítulos já estão no livro.",
   "book.failed_error": "O livro parou por causa de um erro.",
@@ -329,6 +331,7 @@
   "tts.failed": "A geração falhou por causa de um erro.",
   "tts.loading": "O modelo de voz ainda está carregando. Tente novamente em instantes.",
   "tts.model_not_installed": "O {model} não está instalado. Instale-o em Configurações > Módulos.",
+  "tts.model_must_be_named": "A escolha automática não usa {model}, o único modelo instalado que fala este idioma, porque o Mimvox não o testou. Escolha {model} você mesmo ou instale outro modelo em Configurações > Módulos.",
   "tts.model_not_started": "{model} está instalado, mas não iniciou. Reinicie o Mimvox ou escolha outro modelo.",
   "tts.model_wrong_language": "O {model} não fala {language}. Escolha outro modelo.",
   "tts.no_model_for_language": "Nenhum modelo de voz instalado fala {language}. Instale um em Configurações > Módulos.",
@@ -369,6 +372,7 @@
   "watermark.failed": "Não foi possível marcar a fala gerada como criada por IA, então ela não foi mantida. Tente de novo.",
   "watermark.not_checked": "Não foi possível verificar o arquivo por causa de um erro.",
   "worker.description_unclear": "O modelo de voz não entende esta descrição. Descreva a voz com outras palavras.",
+  "worker.gpu_unavailable": "A placa de vídeo não está disponível para este trabalho.",
   "worker.label.holos": "Fala em ucraniano (HolosTTS)",
   "worker.label.rvc": "Semelhança de voz (RVC)",
   "worker.label.separate_vocals": "Remoção de música",
@@ -390,5 +394,6 @@
   "normox.no_language": "O Normox ainda não lê este idioma.",
   "normox.not_installed": "O Normox ainda não está instalado. Execute a atualização da instalação.",
   "normox.failed": "O Normox não conseguiu alterar este texto.",
-  "normox.offline": "Não foi possível baixar o Normox. Verifique a conexão com a internet e tente de novo."
+  "normox.offline": "Não foi possível baixar o Normox. Verifique a conexão com a internet e tente de novo.",
+  "normox.missing": "Os modelos do Normox não estão instalados aqui."
 }

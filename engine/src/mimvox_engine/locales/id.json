@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "Klip referensi aksen asli tidak ada di instalasi ini: suara berbicara dengan referensinya sendiri.",
   "backends.could_not_prepare": "{model} tidak dapat menyiapkan suara.",
   "backends.could_not_speak": "{model} tidak dapat membuat ucapan.",
+  "backends.needs_card": "{model} memerlukan Linux dan kartu grafis NVIDIA kelas H100 dengan memori minimal {card_gb} GB. Komputer ini tidak memilikinya. Pilih model lain.",
   "backends.prepare_cancelled": "Penyiapan suara dibatalkan.",
   "backends.stopped_preparing": "{model} berhenti saat menyiapkan suara.",
   "backends.stopped_speaking": "{model} berhenti saat membuat ucapan.",
@@ -15,6 +16,7 @@
   "book.cancelled": "buku dibatalkan",
   "book.chapter_audio_gone": "Audio bab ini sudah tidak ada.",
   "book.chapter_file_gone": "Audio “{title}” sudah tidak ada. Bacakan bab itu lagi.",
+  "book.chapter_done": "Bab ini sudah dibacakan di berkas lain.",
   "book.chapter_not_finished": "Bab ini belum selesai.",
   "book.chapters_already_in": "Bab-bab ini sudah ada di buku.",
   "book.failed_error": "Buku berhenti karena terjadi kesalahan.",
@@ -324,6 +326,7 @@
   "tts.failed": "Pembuatan gagal karena terjadi kesalahan.",
   "tts.loading": "Model suara masih dimuat. Coba lagi sebentar lagi.",
   "tts.model_not_installed": "{model} belum terpasang. Instal di Pengaturan > Modul.",
+  "tts.model_must_be_named": "Pilihan otomatis tidak mengambil {model}, satu-satunya model terpasang yang berbicara bahasa ini, karena Mimvox belum mengujinya. Pilih {model} sendiri atau pasang model lain di Pengaturan > Modul.",
   "tts.model_not_started": "{model} sudah terpasang, tetapi tidak berjalan. Mulai ulang Mimvox atau pilih model lain.",
   "tts.model_wrong_language": "{model} tidak berbicara bahasa {language}. Pilih model lain.",
   "tts.no_model_for_language": "Tidak ada model suara terpasang yang berbicara bahasa {language}. Instal satu di Pengaturan > Modul.",
@@ -363,6 +366,7 @@
   "watermark.failed": "Ucapan yang dibuat tidak dapat ditandai sebagai buatan AI, jadi tidak disimpan. Coba lagi.",
   "watermark.not_checked": "File tidak dapat diperiksa karena terjadi kesalahan.",
   "worker.description_unclear": "Model suara tidak memahami deskripsi ini. Jelaskan suaranya dengan kata-kata lain.",
+  "worker.gpu_unavailable": "Kartu grafis tidak tersedia untuk pekerjaan ini.",
   "worker.label.holos": "Ucapan bahasa Ukraina (HolosTTS)",
   "worker.label.rvc": "Kemiripan suara (RVC)",
   "worker.label.separate_vocals": "Penghapus musik",
@@ -384,5 +388,6 @@
   "normox.no_language": "Normox belum bisa membaca bahasa ini.",
   "normox.not_installed": "Normox belum terpasang. Jalankan pembaruan penyiapan.",
   "normox.failed": "Normox tidak dapat mengubah teks ini.",
-  "normox.offline": "Normox tidak dapat diunduh. Periksa koneksi internet lalu coba lagi."
+  "normox.offline": "Normox tidak dapat diunduh. Periksa koneksi internet lalu coba lagi.",
+  "normox.missing": "Model Normox tidak terpasang di sini."
 }

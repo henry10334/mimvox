@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "इस इंस्टॉल में नेटिव रेफ़रेंस क्लिप नहीं हैं: आवाज़ अपनी ही रेफ़रेंस क्लिप से बोली।",
   "backends.could_not_prepare": "{model} आवाज़ तैयार नहीं कर सका।",
   "backends.could_not_speak": "{model} स्पीच नहीं बना सका।",
+  "backends.needs_card": "{model} को Linux और कम से कम {card_gb} GB मेमोरी वाला NVIDIA H100 श्रेणी का ग्राफ़िक्स कार्ड चाहिए। इस कंप्यूटर में यह नहीं है। कोई दूसरा मॉडल चुनें।",
   "backends.prepare_cancelled": "आवाज़ तैयार करना रद्द कर दिया गया।",
   "backends.stopped_preparing": "{model} आवाज़ तैयार करते समय रुक गया।",
   "backends.stopped_speaking": "{model} स्पीच बनाते समय रुक गया।",
@@ -15,6 +16,7 @@
   "book.cancelled": "किताब रद्द कर दी गई",
   "book.chapter_audio_gone": "इस अध्याय का ऑडियो अब मौजूद नहीं है।",
   "book.chapter_file_gone": "“{title}” का ऑडियो अब मौजूद नहीं है। वह अध्याय फिर से पढ़वाएँ।",
+  "book.chapter_done": "यह अध्याय पहले ही किसी दूसरी फ़ाइल में पढ़ा जा चुका है।",
   "book.chapter_not_finished": "यह अध्याय अभी पूरा नहीं हुआ है।",
   "book.chapters_already_in": "ये अध्याय पहले से किताब में हैं।",
   "book.failed_error": "एक गड़बड़ी के कारण किताब रुक गई।",
@@ -329,6 +331,7 @@
   "tts.failed": "एक गड़बड़ी के कारण जनरेशन विफल रहा।",
   "tts.loading": "स्पीच मॉडल अभी लोड हो रहा है। थोड़ी देर में दोबारा कोशिश करें।",
   "tts.model_not_installed": "{model} इंस्टॉल नहीं है। इसे सेटिंग्स > मॉड्यूल में इंस्टॉल करें।",
+  "tts.model_must_be_named": "इस भाषा को बोलने वाला अकेला इंस्टॉल मॉडल {model} है, पर ऑटो उसे नहीं चुनता, क्योंकि Mimvox ने उसे नहीं परखा है। {model} खुद चुनें या सेटिंग्स > मॉड्यूल में दूसरा मॉडल इंस्टॉल करें।",
   "tts.model_not_started": "{model} इंस्टॉल है, पर शुरू नहीं हुआ। Mimvox को फिर से शुरू करें या दूसरा मॉडल चुनें।",
   "tts.model_wrong_language": "{model} भाषा {language} नहीं बोलता। कोई दूसरा मॉडल चुनें।",
   "tts.no_model_for_language": "कोई इंस्टॉल किया गया वॉइस मॉडल {language} नहीं बोलता। सेटिंग्स > मॉड्यूल में एक इंस्टॉल करें।",
@@ -369,6 +372,7 @@
   "watermark.failed": "बनाई गई आवाज़ पर AI से बनी होने का निशान नहीं लगाया जा सका, इसलिए उसे रखा नहीं गया। फिर से कोशिश करें।",
   "watermark.not_checked": "एक त्रुटि के कारण फ़ाइल की जाँच नहीं हो सकी।",
   "worker.description_unclear": "वॉइस मॉडल यह विवरण नहीं समझता। आवाज़ को दूसरे शब्दों में बताएँ।",
+  "worker.gpu_unavailable": "इस काम के लिए ग्राफ़िक्स कार्ड उपलब्ध नहीं है।",
   "worker.label.holos": "यूक्रेनी स्पीच (HolosTTS)",
   "worker.label.rvc": "आवाज़ मिलान (RVC)",
   "worker.label.separate_vocals": "म्यूज़िक हटाना",
@@ -390,5 +394,6 @@
   "normox.no_language": "Normox अभी यह भाषा नहीं पढ़ता।",
   "normox.not_installed": "Normox अभी इंस्टॉल नहीं है। सेटअप अपडेट चलाएँ।",
   "normox.failed": "Normox इस टेक्स्ट को बदल नहीं सका।",
-  "normox.offline": "Normox डाउनलोड नहीं हो सका। इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।"
+  "normox.offline": "Normox डाउनलोड नहीं हो सका। इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।",
+  "normox.missing": "Normox के मॉडल यहाँ इंस्टॉल नहीं हैं।"
 }

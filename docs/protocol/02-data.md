@@ -12,6 +12,7 @@ chatterbox = "/abs/path/runtime/chatterbox/.venv/bin/python"  # runs the Chatter
 zonos  = "/abs/path/runtime/zonos/.venv/bin/python"    # runs the ZONOS3-Mini worker (only with "zonos")
 dots   = "/abs/path/runtime/dots/.venv/bin/python"     # runs the dots.tts worker (only with "dots")
 qwen   = "/abs/path/runtime/qwen/.venv/bin/python"     # runs the Qwen3-TTS worker (only with "qwen")
+zonos_small = "/abs/path/runtime/zonos_small/.venv/bin/python"  # runs the ZONOS3-Small worker (only with "zonos_small")
 
 [paths]
 applio          = "/abs/path/runtime/applio"           # Applio repo with prerequisites downloaded
@@ -23,6 +24,7 @@ chatterbox_model = "/abs/path/runtime/models/chatterbox" # ResembleAI/chatterbox
 zonos_model     = "/abs/path/runtime/models/zonos"     # Zyphra/ZONOS3-Mini-hf files (only with "zonos", 2.4 GB)
 dots_model      = "/abs/path/runtime/models/dots"      # dots-studio/dots.tts-mf-1step files (only with "dots", 5.2 GB)
 qwen_model      = "/abs/path/runtime/models/qwen"      # Qwen3-TTS 1.7B Base, and VoiceDesign in design/ (only with "qwen", 8.4 GB)
+zonos_small_model = "/abs/path/runtime/models/zonos_small" # zonos3/ of Zyphra/ZONOS3-Small (only with "zonos_small", 69 GB)
 
 [device]
 backend = "cuda"   # cuda | rocm | xpu | mps | cpu (detected by setup): the PyTorch build
@@ -228,6 +230,8 @@ the quick check, and only then delete the old directory.
                                              #  shown when a model did not fit in memory, else null; an item holds its tts.generate
                                              #  params and status, a finished one the path of its result in outputs/, not a copy (see Speech);
                                              #  a path inside <data> is saved relative to it, with "/" on every system.
+                                             #  A line end after "spoken" in the params of a text marks one that Normox, on while
+                                             #  typing, had not read all of when it was added; the engine never gets that mark.
                                              #  An item of kind "book" holds the "method" and "params" of its first request, the
                                              #  engine's id of the "book" once there is one, "begun", and in "after" the id of the
                                              #  item before it (0: none), as its place in the file says nothing.
@@ -257,10 +261,15 @@ the quick check, and only then delete the old directory.
                                              #  {<role>: {"item", "voice"}}, the item that makes the voice and the voice once it
                                              #  is made. It becomes "book" when the engine takes it.
                                              #  An item of any kind that was added in Commercial mode has "commercial": true.
+                                             #  An item of kind "cloud" is made on rented computers: "makes" says what ("speak",
+                                             #  "book", "train", "dub"), "away" holds its job and progress, "after" is as in a
+                                             #  "book"; "params" is null for a book, whose text is not saved here.
                                              #  An item of another "kind" (a missing one means "speak"), or one
                                              #  that does not parse, is not shown or run and is written back as it was, after
                                              #  the others. "next_id" stays above the ids of all items
 <data>/queue-books/<id>-<time>.json          # the "chapters" of a book or "cast" item, named by its "text", until the engine has them (a book) or it is done
+<data>/away/<item id>/                       # the app's work folder of a queue item that is made elsewhere
+                                             #  (placed.json: which files of a book are in outputs/ already)
 <data>/queue.unreadable.json                 # a queue.json the app could not read (damaged, or of a newer version), set aside;
                                              #  the app then starts with an empty queue
 <data>/api-queue.json                        # the queue of the HTTP API (see The queue), written by the app or mimvox-server only

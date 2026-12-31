@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "The native reference clips are missing from this install: it spoke with the voice's own reference.",
   "backends.could_not_prepare": "{model} could not prepare the voice.",
   "backends.could_not_speak": "{model} could not make the speech.",
+  "backends.needs_card": "{model} needs Linux and an NVIDIA H100-class graphics card with at least {card_gb} GB of memory. This computer does not have that. Pick another model.",
   "backends.prepare_cancelled": "Preparing the voice was cancelled.",
   "backends.stopped_preparing": "{model} stopped while preparing the voice.",
   "backends.stopped_speaking": "{model} stopped while making the speech.",
@@ -15,6 +16,7 @@
   "book.cancelled": "the book was cancelled",
   "book.chapter_audio_gone": "The audio of this chapter is not there any more.",
   "book.chapter_file_gone": "The audio of “{title}” is not there any more. Read that chapter again.",
+  "book.chapter_done": "This chapter is already read, from another file.",
   "book.chapter_not_finished": "This chapter is not finished yet.",
   "book.chapters_already_in": "These chapters are in the book already.",
   "book.failed_error": "The book stopped because of an error.",
@@ -329,6 +331,7 @@
   "tts.failed": "Generation failed because of an error.",
   "tts.loading": "The speech model is still loading. Try again in a moment.",
   "tts.model_not_installed": "{model} is not installed. Install it in Settings > Modules.",
+  "tts.model_must_be_named": "Auto does not choose {model}, the only installed model that speaks this language, because Mimvox has not tested it. Choose {model} yourself, or install another model in Settings > Modules.",
   "tts.model_not_started": "{model} is installed, but it did not start. Restart Mimvox to try again, or choose another model.",
   "tts.model_wrong_language": "{model} does not speak {language}. Choose another model.",
   "tts.no_model_for_language": "No installed voice model speaks {language}. Install one in Settings > Modules.",
@@ -369,6 +372,7 @@
   "watermark.failed": "The generated speech could not be marked as made by AI, so it was not kept. Try again.",
   "watermark.not_checked": "The file could not be checked because of an error.",
   "worker.description_unclear": "The voice model does not understand this description. Describe the voice in other words.",
+  "worker.gpu_unavailable": "The graphics card is not available for this work.",
   "worker.label.holos": "Ukrainian speech (HolosTTS)",
   "worker.label.rvc": "Voice matching (RVC)",
   "worker.label.separate_vocals": "Music removal",
@@ -390,5 +394,6 @@
   "normox.no_language": "Normox does not read this language yet.",
   "normox.not_installed": "Normox is not installed yet. Run the setup update.",
   "normox.failed": "Normox could not change this text.",
-  "normox.offline": "Normox could not be downloaded. Check the internet connection and try again."
+  "normox.offline": "Normox could not be downloaded. Check the internet connection and try again.",
+  "normox.missing": "The models of Normox are not installed here."
 }

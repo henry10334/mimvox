@@ -14,6 +14,7 @@ import shutil
 import sys
 import threading
 import traceback
+import types
 from pathlib import Path
 
 
@@ -31,10 +32,33 @@ class OpError(Exception):
         self.reason = reason
 
 
+def index_dir(applio):
+    """Where the RVC worker puts its copies of an index."""
+    return Path(os.environ.get("MIMVOX_INDEX_DIR") or applio / "logs" / "_mimvox_index")
+
+
 def find_file(folders, file):
     """``file`` in the first of the folders that has it, else its place in the first one."""
     places = [Path(folder) / file for folder in folders]
     return next((place for place in places if place.is_file()), places[0])
+
+
+def no_downloads():
+    """Set by the cloud worker, whose models are on a read-only volume."""
+    return os.environ.get("MIMVOX_NO_DOWNLOADS") == "1"
+
+
+NO_CARD = "gpu_unavailable"
+
+
+def gpu_only():
+    """Set by the cloud worker: the processor would take hours of a machine that is paid for its graphics card."""
+    return os.environ.get("MIMVOX_GPU_ONLY") == "1"
+
+
+def refuse_processor():
+    if gpu_only():
+        raise OpError("not_ready", "The graphics card is not available for this work.", reason=NO_CARD)
 
 
 def keep_whisper_from_downloading(whisper):
@@ -125,12 +149,18 @@ def model_dtype(torch, device):
 
 
 def pick_device(torch, want):
-    """``want`` (a backend or a torch device) when this torch can use it, else ``"cpu"``."""
+    """``want`` (a backend or a torch device) when this torch can use it, else ``"cpu"``, which :func:`gpu_only`
+    refuses."""
     dev = torch_device(want)
     if dev == "mps":
         mps = getattr(torch.backends, "mps", None)
-        return dev if mps is not None and mps.is_available() else "cpu"
-    return dev if dev in GPUS and gpu_device(torch) == dev else "cpu"
+        found = mps is not None and mps.is_available()
+    else:
+        found = dev in GPUS and gpu_device(torch) == dev
+    if found:
+        return dev
+    refuse_processor()
+    return "cpu"
 
 
 def _gpu_api(start=False):
@@ -175,9 +205,9 @@ def gpu_fence(start=False):
     if api is None:
         return None
     try:
-        free, total = memory_info(api)
         held = api.memory_reserved()
-        allow = held + free
+        free, total = memory_info(api)
+        allow = max(held, api.memory_reserved()) + free  # an op beside this one may give memory back in between
         api.set_per_process_memory_fraction(max(0.01, min(1.0, allow / total)))
         return allow / 2**30
     except Exception as exc:
@@ -422,24 +452,34 @@ def _thread_lock_for_tqdm():
 
 class Worker:
     """``idle``: ``(seconds, action)`` pairs; an action is ``"exit"`` or a callable run on the op thread that returns an
-    event dict to send or None."""
+    event dict to send or None. ``threads``: how many ops run at once."""
 
-    def __init__(self, name, inp, out, ops, idle=()):
+    def __init__(self, name, inp, out, ops, idle=(), threads=1):
         _thread_lock_for_tqdm()
         self.name = name
         self.inp, self.out = inp, out
         self.ops = dict(ops)
         self.idle = list(idle)
-        self.exec = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="op")
+        self.exec = concurrent.futures.ThreadPoolExecutor(max_workers=threads, thread_name_prefix="op")
         self._send_lock = threading.Lock()
         self._cancelled = set()
-        self.current = None  # read by check_cancel on the op thread
+        self._op = threading.local() if threads > 1 else types.SimpleNamespace()
         self._busy = 0
+        self._running, self._running_lock = 0, threading.Lock()
         self._timers = []
         self._trimmer = _Trimmer()
         self.trim = True  # off when the working set is the model itself (weights on the CPU)
         self.loop = None
         self._finished = None
+
+    @property
+    def current(self):
+        """The request of this op thread; with one op thread, of any thread."""
+        return getattr(self._op, "current", None)
+
+    @current.setter
+    def current(self, rid):
+        self._op.current = rid
 
     # any thread
     def send(self, obj):
@@ -523,6 +563,8 @@ class Worker:
         """Op thread."""
         rid = req.get("id")
         self.current = rid
+        with self._running_lock:
+            self._running += 1
         try:
             self.check_cancel()
             fn = self.ops.get(req.get("op"))
@@ -567,7 +609,11 @@ class Worker:
                 return
             self.send({"id": rid, "ok": False, "code": "internal", "error": f"{type(exc).__name__}: {exc}"})
         finally:
-            gpu_release_cache()
+            with self._running_lock:
+                self._running -= 1
+                last = not self._running
+            if last:  # the others would wait for it, and then allocate the same memory again
+                gpu_release_cache()
             if self.trim:
                 self._trimmer.after_op()
             self.current = None

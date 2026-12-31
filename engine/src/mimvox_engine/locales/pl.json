@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "W tej instalacji brakuje rodzimych próbek referencyjnych: użyto własnej próbki referencyjnej głosu.",
   "backends.could_not_prepare": "Model {model} nie mógł przygotować głosu.",
   "backends.could_not_speak": "Model {model} nie mógł utworzyć mowy.",
+  "backends.needs_card": "{model} wymaga systemu Linux i karty graficznej NVIDIA klasy H100 z co najmniej {card_gb} GB pamięci. Ten komputer ich nie ma. Wybierz inny model.",
   "backends.prepare_cancelled": "Anulowano przygotowanie głosu.",
   "backends.stopped_preparing": "Model {model} zatrzymał się podczas przygotowywania głosu.",
   "backends.stopped_speaking": "Model {model} zatrzymał się podczas tworzenia mowy.",
@@ -15,6 +16,7 @@
   "book.cancelled": "anulowano czytanie książki",
   "book.chapter_audio_gone": "Dźwięk tego rozdziału już nie istnieje.",
   "book.chapter_file_gone": "Dźwięk rozdziału „{title}” już nie istnieje. Przeczytaj ten rozdział ponownie.",
+  "book.chapter_done": "Ten rozdział jest już przeczytany, w innym pliku.",
   "book.chapter_not_finished": "Ten rozdział nie jest jeszcze gotowy.",
   "book.chapters_already_in": "Te rozdziały są już w książce.",
   "book.failed_error": "Czytanie książki zostało przerwane przez błąd.",
@@ -332,6 +334,7 @@
   "tts.failed": "Generowanie nie powiodło się z powodu błędu.",
   "tts.loading": "Model mowy wciąż się wczytuje. Spróbuj ponownie za chwilę.",
   "tts.model_not_installed": "Model {model} nie jest zainstalowany. Zainstaluj go w sekcji Ustawienia > Moduły.",
+  "tts.model_must_be_named": "Tryb automatyczny nie wybiera {model}, jedynego zainstalowanego modelu mówiącego w tym języku, bo Mimvox go nie testował. Wybierz {model} samodzielnie albo zainstaluj inny model w Ustawienia > Moduły.",
   "tts.model_not_started": "Model {model} jest zainstalowany, ale się nie uruchomił. Uruchom Mimvox ponownie albo wybierz inny model.",
   "tts.model_wrong_language": "Model {model} nie mówi w tym języku: {language}. Wybierz inny model.",
   "tts.no_model_for_language": "Żaden zainstalowany model głosu nie mówi w tym języku: {language}. Zainstaluj taki model w sekcji Ustawienia > Moduły.",
@@ -373,6 +376,7 @@
   "watermark.failed": "Nie udało się oznaczyć wygenerowanej mowy jako utworzonej przez AI, więc jej nie zachowano. Spróbuj ponownie.",
   "watermark.not_checked": "Nie udało się sprawdzić pliku z powodu błędu.",
   "worker.description_unclear": "Model głosu nie rozumie tego opisu. Opisz głos innymi słowami.",
+  "worker.gpu_unavailable": "Karta graficzna nie jest dostępna dla tego zadania.",
   "worker.label.holos": "Mowa ukraińska (HolosTTS)",
   "worker.label.rvc": "Dopasowanie głosu (RVC)",
   "worker.label.separate_vocals": "Usuwanie muzyki",
@@ -396,5 +400,6 @@
   "normox.no_language": "Normox nie zna jeszcze tego języka.",
   "normox.not_installed": "Normox nie jest jeszcze zainstalowany. Uruchom aktualizację instalacji.",
   "normox.failed": "Normox nie zdołał zmienić tego tekstu.",
-  "normox.offline": "Nie udało się pobrać Normox. Sprawdź połączenie z internetem i spróbuj ponownie."
+  "normox.offline": "Nie udało się pobrać Normox. Sprawdź połączenie z internetem i spróbuj ponownie.",
+  "normox.missing": "Modele Normox nie są tu zainstalowane."
 }

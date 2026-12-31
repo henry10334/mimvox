@@ -367,6 +367,31 @@ class Host(Lane):
             await block.backend.prepare()
 
 
+class SharedTime:
+    """Gives each of the blocks made at the same moment an equal part of it."""
+
+    def __init__(self) -> None:
+        self._at_it, self._since, self._each = 0, 0.0, 0.0
+
+    def _count(self) -> float:
+        now = _now()
+        if self._at_it:
+            self._each += (now - self._since) / self._at_it
+        self._since = now
+        return self._each
+
+    @contextlib.contextmanager
+    def part(self) -> Iterator[Callable[[], float]]:
+        """Yields what tells the block's seconds once it is made."""
+        began = ended = self._count()
+        self._at_it += 1
+        try:
+            yield lambda: ended - began
+        finally:
+            ended = self._count()
+            self._at_it -= 1
+
+
 class Made(NamedTuple):
     lane: Lane
     work_s: float | None = None
@@ -392,6 +417,8 @@ class Lanes:
         self._makers: dict[str, Made] = {}  # of the blocks not used yet, by their path
         self.speeds: Speeds | None = None  # while a book is read
         self._converted_s = 0.0
+        self._shared = SharedTime()
+        self.converting = 0  # blocks past a model that takes several at once
 
     def begin(self, made: Mapping[str, float] | None = None, speeds: Speeds | None = None) -> None:
         """A job begins; ``made``: what the lanes made of it before a pause."""
@@ -452,10 +479,10 @@ class Lanes:
 
     def width(self, backend: TtsBackend, lang: str) -> int:
         """How many blocks to ask for at once: one more than the lanes, so that none stands idle while the last block
-        asked for waits for the fastest. 1 without a usable receiver."""
+        asked for waits for the fastest. Without a usable receiver: what the model works on together."""
         there = self._there(backend)
         if not there:
-            return 1
+            return backend.at_once
         return len(there) + (self._host_helps(backend, there) and not self.host.resting()) + 1
 
     def deeper(self, backend: TtsBackend) -> int:
@@ -484,21 +511,27 @@ class Lanes:
     ) -> str:
         """As ``TtsBackend.synthesize``. ``turn``: the converter's lock, taken around a block on this computer's own
         models. ``urgent``: the work waits for this block, so it goes before those handed over. ``conversion``: what the
-        block still needs; a receiver may do it too and it is then ``done``. Cancelling the caller's task cancels the
-        block on every lane."""
-        if not self.receivers:
-            async with zsvc.gpu_turn(turn):
+        block still needs; it is ``done`` when a receiver did it, and always with a model that takes several blocks at
+        once. Cancelling the caller's task cancels the block on every lane."""
+        together = backend.at_once > 1
+        if together or not self.receivers:
+            async with zsvc.gpu_turn(None if together else turn):
                 loaded, began, converting = backend.loaded(), _now(), rvc.CONVERTING.seconds()
-                with rvc.CONVERTING.beside_speech():
+                with self._shared.part() as part, rvc.CONVERTING.beside_speech():
                     made = await backend.synthesize(text, lang, reference, params)
-                took = _now() - began
+                took = part() if together else _now() - began
             if loaded:  # known already when a receiver joins
                 self.host.learn(Block(-1, backend, text, lang, reference, params, None), took)
             if self.speeds is not None:
-                work_s = _without(took, converting) if loaded else None
+                work_s = (
+                    took if together else _without(took, converting)
+                )  # only a block on its own waits for the converter
+                work_s = work_s if loaded else None
                 if work_s:
                     self.host.alone[f"{backend.name} {params.quality}"] = work_s / (len(text) + FIXED_CHARS)
                 self._makers[str(made)] = Made(self.host, work_s, len(text))
+            if together and conversion is not None:
+                await self._convert(conversion, Path(made))
             return made
         await backend.look_at_card()
         block = Block(next(self._seq), backend, text, (lang or "").lower(), reference, params, turn, conversion)
@@ -537,6 +570,19 @@ class Lanes:
                 self.work_over()
             self._schedule()
 
+    async def _convert(self, conversion: Conversion, path: Path) -> None:
+        self.converting += 1
+        self.changed()
+        try:
+            converted = await conversion.finish(path, path.with_name(f"{path.stem}_vc.wav"))
+            await aio.run_io(converted.replace, path)
+            conversion.done = True
+        except BaseException:
+            self.dropped(path)
+            raise
+        finally:
+            self.converting -= 1
+
     def work_over(self) -> None:
         """Made blocks that wait for the converter are work too, although none is asked for meanwhile."""
         if not self._open and not self.behind:
@@ -570,6 +616,8 @@ class Lanes:
                     came.clear()
 
     def _there(self, backend: TtsBackend) -> list[Lane]:
+        if backend.at_once > 1:  # one after another at a receiver, such a model is slower than here
+            return []
         return [lane for lane in self.receivers if lane.usable(backend) and not lane.resting()]
 
     def _host_helps(self, backend: TtsBackend, there: list[Lane]) -> bool:

@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "Die muttersprachlichen Referenzclips fehlen in dieser Installation: Es wurde mit dem eigenen Referenzclip der Stimme gesprochen.",
   "backends.could_not_prepare": "{model} konnte die Stimme nicht vorbereiten.",
   "backends.could_not_speak": "{model} konnte die Sprache nicht erzeugen.",
+  "backends.needs_card": "{model} braucht Linux und eine NVIDIA-Grafikkarte der H100-Klasse mit mindestens {card_gb} GB Speicher. Das hat dieser Computer nicht. Wählen Sie ein anderes Modell.",
   "backends.prepare_cancelled": "Die Vorbereitung der Stimme wurde abgebrochen.",
   "backends.stopped_preparing": "{model} wurde beim Vorbereiten der Stimme beendet.",
   "backends.stopped_speaking": "{model} wurde beim Erzeugen der Sprache beendet.",
@@ -15,6 +16,7 @@
   "book.cancelled": "das Buch wurde abgebrochen",
   "book.chapter_audio_gone": "Das Audio dieses Kapitels ist nicht mehr vorhanden.",
   "book.chapter_file_gone": "Das Audio von „{title}“ ist nicht mehr vorhanden. Lassen Sie dieses Kapitel noch einmal lesen.",
+  "book.chapter_done": "Dieses Kapitel ist schon aus einer anderen Datei fertig.",
   "book.chapter_not_finished": "Dieses Kapitel ist noch nicht fertig.",
   "book.chapters_already_in": "Diese Kapitel sind bereits im Buch.",
   "book.failed_error": "Das Buch wurde wegen eines Fehlers angehalten.",
@@ -329,6 +331,7 @@
   "tts.failed": "Die Erzeugung ist wegen eines Fehlers fehlgeschlagen.",
   "tts.loading": "Das Sprachmodell wird noch geladen. Versuchen Sie es gleich noch einmal.",
   "tts.model_not_installed": "{model} ist nicht installiert. Installieren Sie es unter Einstellungen > Module.",
+  "tts.model_must_be_named": "Die automatische Wahl nimmt {model} nicht, das einzige installierte Modell für diese Sprache, weil Mimvox es nicht getestet hat. Wählen Sie {model} selbst oder installieren Sie ein anderes Modell unter Einstellungen > Module.",
   "tts.model_not_started": "{model} ist installiert, ist aber nicht gestartet. Starten Sie Mimvox neu oder wählen Sie ein anderes Modell.",
   "tts.model_wrong_language": "{model} spricht kein {language}. Wählen Sie ein anderes Modell.",
   "tts.no_model_for_language": "Kein installiertes Stimmmodell spricht {language}. Installieren Sie eines unter Einstellungen > Module.",
@@ -369,6 +372,7 @@
   "watermark.failed": "Die erzeugte Sprache konnte nicht als KI-erzeugt markiert werden und wurde daher nicht behalten. Versuchen Sie es erneut.",
   "watermark.not_checked": "Die Datei konnte wegen eines Fehlers nicht geprüft werden.",
   "worker.description_unclear": "Das Stimmmodell versteht diese Beschreibung nicht. Beschreiben Sie die Stimme mit anderen Worten.",
+  "worker.gpu_unavailable": "Die Grafikkarte steht für diese Arbeit nicht zur Verfügung.",
   "worker.label.holos": "Ukrainische Sprache (HolosTTS)",
   "worker.label.rvc": "Stimmangleichung (RVC)",
   "worker.label.separate_vocals": "Musikentfernung",
@@ -390,5 +394,6 @@
   "normox.no_language": "Normox beherrscht diese Sprache noch nicht.",
   "normox.not_installed": "Normox ist noch nicht installiert. Führe das Setup-Update aus.",
   "normox.failed": "Normox konnte diesen Text nicht ändern.",
-  "normox.offline": "Normox konnte nicht heruntergeladen werden. Prüfen Sie die Internetverbindung und versuchen Sie es erneut."
+  "normox.offline": "Normox konnte nicht heruntergeladen werden. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.",
+  "normox.missing": "Die Modelle von Normox sind hier nicht installiert."
 }

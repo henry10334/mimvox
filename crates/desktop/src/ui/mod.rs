@@ -1,8 +1,10 @@
 pub mod api;
 mod awake;
+pub mod away;
 pub mod book;
 pub mod caption;
 pub mod check;
+pub mod cloud;
 pub mod components;
 pub mod design;
 pub mod editor;
@@ -63,6 +65,7 @@ pub mod unsure;
 pub mod update;
 pub mod video;
 pub mod voiceimport;
+mod voicemodels;
 pub mod voices;
 pub mod winplace;
 
@@ -72,6 +75,7 @@ use std::sync::OnceLock;
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     stats::count(&stats::VIEWS);
+    cloud::chooser::next_frame(s);
     shell::view(s, cx)
 }
 
@@ -204,6 +208,7 @@ pub fn all_scenes() -> &'static [Scene] {
         all.extend_from_slice(design::scenes());
         all.extend_from_slice(queue::view::scenes());
         all.extend_from_slice(licence::scenes());
+        all.extend_from_slice(cloud::scenes());
         #[cfg(feature = "appstore")]
         all.extend_from_slice(licence::STORE_SCENES);
         all.extend_from_slice(check::scenes());

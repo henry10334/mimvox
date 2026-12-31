@@ -4,6 +4,7 @@
   "accent.fallback.unavailable": "이 설치에는 원어민 참조 클립이 없습니다. 목소리 자체의 참조 클립으로 말했습니다.",
   "backends.could_not_prepare": "{model}에서 목소리를 준비하지 못했습니다.",
   "backends.could_not_speak": "{model}에서 음성을 만들지 못했습니다.",
+  "backends.needs_card": "{model}에는 Linux와 메모리가 {card_gb}GB 이상인 NVIDIA H100급 그래픽 카드가 필요합니다. 이 컴퓨터는 이 조건을 갖추지 못했습니다. 다른 모델을 선택하세요.",
   "backends.prepare_cancelled": "목소리 준비가 취소되었습니다.",
   "backends.stopped_preparing": "{model}이(가) 목소리를 준비하는 중에 멈췄습니다.",
   "backends.stopped_speaking": "{model}이(가) 음성을 만드는 중에 멈췄습니다.",
@@ -15,6 +16,7 @@
   "book.cancelled": "책 읽기가 취소되었습니다",
   "book.chapter_audio_gone": "이 챕터의 오디오가 더 이상 없습니다.",
   "book.chapter_file_gone": "“{title}”의 오디오가 더 이상 없습니다. 그 챕터를 다시 읽으십시오.",
+  "book.chapter_done": "이 챕터는 이미 다른 파일로 읽었습니다.",
   "book.chapter_not_finished": "이 챕터는 아직 완성되지 않았습니다.",
   "book.chapters_already_in": "이 챕터들은 이미 책에 있습니다.",
   "book.failed_error": "오류 때문에 책 읽기가 멈췄습니다.",
@@ -324,6 +326,7 @@
   "tts.failed": "오류 때문에 생성에 실패했습니다.",
   "tts.loading": "음성 모델을 아직 불러오는 중입니다. 잠시 후 다시 시도하십시오.",
   "tts.model_not_installed": "{model}이(가) 설치되어 있지 않습니다. '설정 > 모듈'에서 설치하십시오.",
+  "tts.model_must_be_named": "이 언어를 말하는 설치된 모델은 {model}뿐이지만, Mimvox에서 시험하지 않아 자동으로는 선택되지 않습니다. {model}을(를) 직접 선택하거나 '설정 > 모듈'에서 다른 모델을 설치하세요.",
   "tts.model_not_started": "{model}이(가) 설치되어 있지만 시작되지 않았습니다. Mimvox를 다시 시작하거나 다른 모델을 선택하세요.",
   "tts.model_wrong_language": "{model}은(는) {language}을(를) 말하지 않습니다. 다른 모델을 선택하십시오.",
   "tts.no_model_for_language": "설치된 음성 모델 중 {language}을(를) 말하는 모델이 없습니다. '설정 > 모듈'에서 설치하십시오.",
@@ -363,6 +366,7 @@
   "watermark.failed": "생성된 음성에 AI 생성 표시를 넣지 못해 저장하지 않았습니다. 다시 시도하십시오.",
   "watermark.not_checked": "오류가 발생하여 파일을 확인하지 못했습니다.",
   "worker.description_unclear": "목소리 모델이 이 설명을 이해하지 못합니다. 다른 말로 목소리를 설명하십시오.",
+  "worker.gpu_unavailable": "이 작업에 그래픽 카드를 사용할 수 없습니다.",
   "worker.label.holos": "우크라이나어 음성(HolosTTS)",
   "worker.label.rvc": "목소리 맞추기(RVC)",
   "worker.label.separate_vocals": "음악 제거",
@@ -384,5 +388,6 @@
   "normox.no_language": "Normox는 아직 이 언어를 읽지 못합니다.",
   "normox.not_installed": "Normox가 아직 설치되지 않았습니다. 설치 업데이트를 실행하세요.",
   "normox.failed": "Normox가 이 텍스트를 바꾸지 못했습니다.",
-  "normox.offline": "Normox를 다운로드하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요."
+  "normox.offline": "Normox를 다운로드하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+  "normox.missing": "Normox의 모델이 여기에 설치되어 있지 않습니다."
 }

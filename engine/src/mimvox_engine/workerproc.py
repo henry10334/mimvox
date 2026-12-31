@@ -16,7 +16,7 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from . import aio, components, memguard, paths
+from . import aio, components, memguard, paths, worker_kit
 from .i18n import t
 from .registry import EngineError
 
@@ -54,6 +54,8 @@ class WorkerError(Exception):
             return EngineError("internal", self.message, self.english)
         if self.code == "bad_request":
             return EngineError(self.code, self.message)
+        if self.code == "not_ready":
+            return EngineError(self.code, self.message, reason=self.reason)
         return EngineError("not_found" if self.code == "not_found" else "internal", message, self.message)
 
 
@@ -66,7 +68,9 @@ def worker_sentence(reason: str | None) -> str | None:
         "native_accent_missing": t("worker.native_accent_missing"),
         "too_short_to_convert": t("worker.too_short_to_convert"),
         "description_unclear": t("worker.description_unclear"),
+        worker_kit.NO_CARD: t("worker.gpu_unavailable"),
         "music_removal_missing": t("worker.music_removal_missing"),
+        "whisper_missing": t("redub.whisper_missing"),
     }
     return said.get(reason) if reason else None
 
@@ -81,6 +85,8 @@ def label(name: str, op: str = "") -> str:
         "zonos": "ZONOS3-Mini",
         "dots": "dots.tts",
         "qwen": "Qwen3-TTS",
+        "zonos_small": "ZONOS3-Small",
+        "zsvc": "Chatterbox",
         "holos": t("worker.label.holos"),
         "rvc": t("worker.label.rvc"),
         "speech": t("worker.label.speech"),
@@ -88,7 +94,7 @@ def label(name: str, op: str = "") -> str:
     return ops.get(op) or names.get(name, name)
 
 
-NO_PICK = {"rvc", "speech"}  # nothing else to pick for them
+NO_PICK = {"rvc", "speech", "zsvc"}  # nothing else to pick for them
 NO_MEMORY_WINERRORS = {8, 14, 1450, 1455}  # not enough memory / resources, the paging file is too small
 # WDDM moves other programs' video memory to system RAM, so after an out-of-memory the card looks free (measured: "3.2
 # of the card's 4.0 GB were free" beside a program holding 3 GB of a GTX 1650).
@@ -146,6 +152,9 @@ _CARD_TAKEN = [False]  # loop thread only
 def take_card(taken: bool) -> None:
     """While taken, work that gives way is not started and ends with ``CardTaken``."""
     _CARD_TAKEN[0] = taken
+
+
+TOGETHER = ("synth", "convert")
 
 
 class _Request:
@@ -250,13 +259,16 @@ class WorkerClient:
         start_timeout: float = 240.0,
         first_line: dict[str, Any] | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        at_once: int = 1,
     ) -> None:
         """``first_line``: written to every new process before anything else. ``on_event``: hears the events of a worker
-        that holds no models, which is never stopped to make room for one and takes several requests at once."""
+        that holds no models, which is never stopped to make room for one and takes several requests at once.
+        ``at_once``: above 1 the worker takes ``TOGETHER`` requests together, any other one on its own."""
         if on_event is None:
             _CLIENTS.append(self)
         self.first_line = first_line
         self.on_event = on_event
+        self.at_once = at_once
         self.gives_way = on_event is None  # see ``take_card``
         self.on_release: list[Callable[[], None]] = []
         self.name = name
@@ -282,7 +294,8 @@ class WorkerClient:
         return self._proc is not None and self._proc.returncode is None
 
     def busy(self) -> bool:
-        return self.current is not None or (self._queue is not None and not self._queue.empty())
+        working = self.at_once > 1 and bool(self._pending)
+        return working or self.current is not None or (self._queue is not None and not self._queue.empty())
 
     async def call(
         self,
@@ -294,15 +307,17 @@ class WorkerClient:
         retry: bool = True,
         stall: float | None = None,
         gives_way: bool | None = None,
+        makes_room: bool = True,
     ) -> dict[str, Any]:
         """A worker that dies under the request is restarted and the request retried once (``retry``), but not while the
         engine shuts down.
         ``start=False``: answer ``{}`` without starting a process when none is running. ``stall``: the request
         also fails after that many seconds without a progress message from the worker (``timeout`` None: no cap).
-        ``gives_way``: see ``take_card``, None for the client's own."""
+        ``gives_way``: see ``take_card``, None for the client's own. ``makes_room``: when it does not fit, the other
+        workers drop their models and the request is made again."""
         gives_way = start and (self.gives_way if gives_way is None else gives_way)
         try:
-            return await self._call(op, params, progress, timeout, start, retry, stall, gives_way)
+            return await self._call(op, params, progress, timeout, start, retry, stall, gives_way, makes_room)
         except (WorkerError, WorkerDied) as exc:
             if gives_way and _CARD_TAKEN[0]:
                 raise CardTaken from exc
@@ -318,6 +333,7 @@ class WorkerClient:
         retry: bool,
         stall: float | None,
         gives_way: bool,
+        makes_room: bool,
     ) -> dict[str, Any]:
         try:
             return await self._call_once(op, params, progress, timeout, start, stall, gives_way)
@@ -328,9 +344,11 @@ class WorkerClient:
             if not exc.memory:
                 log.warning("%s worker died under %s (%s); retrying once", self.name, op, exc)
                 return await self._call_once(op, params, progress, timeout, start, stall, gives_way)
+            if not makes_room:
+                raise
             first = WorkerError("no_memory", str(exc))
         except WorkerError as exc:
-            if exc.code not in ("no_vram", "no_memory") or exc.permanent or not retry:
+            if exc.code not in ("no_vram", "no_memory") or exc.permanent or not retry or not makes_room:
                 raise
             first = exc
         try:
@@ -418,6 +436,9 @@ class WorkerClient:
         if self.on_event is not None:
             left = {r.done for r in self._pending.values() if r.abandoned}
             return not left or not (await asyncio.wait(left, timeout=timeout))[1]
+        if self.at_once > 1:
+            left = {r.done for r in self._pending.values()}
+            return not left or not (await asyncio.wait(left, timeout=timeout))[1]
         cur = self.current
         return cur is None or bool((await asyncio.wait({cur.done}, timeout=timeout))[0])
 
@@ -446,6 +467,9 @@ class WorkerClient:
             try:
                 if self._retiring is not None:
                     await asyncio.wait({self._retiring})
+                together = self.at_once > 1 and req.msg.get("op") in TOGETHER
+                if self.at_once > 1 and not together and self._pending:
+                    await asyncio.wait({r.done for r in self._pending.values()})
                 if self._cut(req):  # also with a worker that runs, for work that does not give way
                     raise CardTaken
                 if not self.alive():
@@ -461,10 +485,11 @@ class WorkerClient:
                 if not req.msg:
                     req.done.set_result({})
                     continue
-                if self.on_event is not None:
+                if self.on_event is not None or together:
+                    self._pending[req.id] = req
                     aio.spawn(self._exchange(req), name=f"{self.name}-request")
                     continue
-                self.current = req
+                self.current = self._pending[req.id] = req
                 await self._exchange(req)
             except Exception as exc:
                 if not req.done.done():
@@ -476,7 +501,6 @@ class WorkerClient:
         return req.gives_way and _CARD_TAKEN[0]
 
     async def _exchange(self, req: _Request) -> None:
-        self._pending[req.id] = req
         self._write({"id": req.id, **req.msg})
         if req.abandoned:  # cancelled between dequeuing and sending
             self._write({"op": "cancel", "id": req.id})
@@ -682,9 +706,10 @@ async def _watch(req: _Request) -> str | None:
 
 
 def isolated() -> list[str]:
-    """``-I`` ignores ``PYTHONPYCACHEPREFIX``, so the engine's bytecode cache folder is passed with ``-X``."""
-    prefix = sys.pycache_prefix
-    return ["-I", "-X", f"pycache_prefix={prefix}"] if prefix else ["-I"]
+    """``-I`` ignores ``PYTHONPYCACHEPREFIX`` and ``PYTHONDONTWRITEBYTECODE``, so both are passed as options."""
+    if prefix := sys.pycache_prefix:
+        return ["-I", "-X", f"pycache_prefix={prefix}"]
+    return ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
 
 
 def child_env(**extra: str) -> dict[str, str]:

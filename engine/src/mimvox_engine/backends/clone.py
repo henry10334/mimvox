@@ -3,6 +3,7 @@ an installed one costs no memory until it speaks."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from pathlib import Path
@@ -12,8 +13,10 @@ from .. import aio, components, config, gpu_fallback, marks, media, reflang, wor
 from .. import audio_util as au
 from ..i18n import t
 from ..registry import EngineError
+from ..timing import TIMING
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated, stop_idle
 from . import SynthParams, TtsBackend, native
+from . import needs as hardware
 from .card import CardBackend, works
 
 log = logging.getLogger("mimvox.clone")
@@ -39,6 +42,10 @@ class WorkerBackend(CardBackend):
         styles: dict[str, str] | None = None,
         copies_accent: bool = True,
         metal: bool = True,
+        needs: hardware.Needs | None = None,
+        at_once: int = 1,
+        measured: bool = True,
+        load_timeout: float = LOAD_TIMEOUT_S,
     ) -> None:
         super().__init__()
         self.name, self.label, self.languages = name, label, languages
@@ -48,10 +55,13 @@ class WorkerBackend(CardBackend):
         self.styles = styles or {}
         self.copies_accent = copies_accent
         self.metal = metal
+        self.needs, self.at_once, self.measured = needs, at_once, measured
+        self.load_timeout = load_timeout
         self.marks = frozenset(marks.SPEEDS) | frozenset(self.styles)
         self._runtime: dict[str, Any] = {}
         self._status = "missing"
         self._loaded = False
+        self._loading = asyncio.Lock()
         self._client_device = ""
         self.last_load: dict[str, Any] = {}
 
@@ -94,6 +104,8 @@ class WorkerBackend(CardBackend):
         return self.status() in ("idle", "ready")
 
     def _device(self) -> str:
+        if self.needs:
+            return "cuda"
         if self._cpu or gpu_fallback.on_cpu(gpu_fallback.SPEECH):
             return "cpu"
         device = config.torch_device(self._runtime)
@@ -104,6 +116,7 @@ class WorkerBackend(CardBackend):
             model_dir = self.model_dir(self._runtime)
             python = self.python(self._runtime)
             code = self.code_dir(self._runtime)
+            card = hardware.card() if self.needs else None
             argv = [
                 python,
                 *isolated(),
@@ -111,6 +124,7 @@ class WorkerBackend(CardBackend):
                 "--model-dir",
                 model_dir,
                 *(["--code-dir", code] if code else []),
+                *(["--card-gb", f"{card.gb:.1f}"] if card else []),
                 "--device",
                 self._device(),
             ]
@@ -122,7 +136,7 @@ class WorkerBackend(CardBackend):
                 HF_HOME=str(model_dir / "hf-home"),
                 PKUSEG_HOME=str(bundled if bundled and bundled.is_dir() else model_dir / "pkuseg"),
             )
-            self._client = WorkerClient(self.name, argv, env, start_timeout=240.0)
+            self._client = WorkerClient(self.name, argv, env, start_timeout=240.0, at_once=self.at_once)
             self._client.on_release.append(self._unloaded)
             self._client_device = argv[-1]
         return self._client
@@ -158,7 +172,9 @@ class WorkerBackend(CardBackend):
             await self._client.close()
 
     def _limits(self) -> dict[str, float | None]:
-        return {"timeout": None, "stall": CPU_STALL_S} if self._device() == "cpu" else {"timeout": SYNTH_TIMEOUT_S}
+        if self._device() == "cpu":
+            return {"timeout": None, "stall": CPU_STALL_S}
+        return {"timeout": SYNTH_TIMEOUT_S + self.load_timeout - LOAD_TIMEOUT_S}  # a new worker loads the model again
 
     async def _call(self, op: str, params: dict[str, Any], **limits: Any) -> dict[str, Any]:
         client = self._ensure_client()
@@ -167,6 +183,8 @@ class WorkerBackend(CardBackend):
             try:
                 return await client.call(op, params, **limits)
             except WorkerError as exc:
+                if self.needs:
+                    raise
                 if gpu_fallback.speech_failed(device, exc):
                     gpu_fallback.fall_back(gpu_fallback.SPEECH, f"{self.label} {op}: {exc.english}")
                 elif exc.code != "no_vram" or device not in worker_kit.GPUS:
@@ -207,18 +225,33 @@ class WorkerBackend(CardBackend):
 
     def on_cpu(self) -> bool:
         """For want of a card, not because the model is quicker there (``metal`` False)."""
+        if self.needs:
+            return False
         fell_back = self._cpu or gpu_fallback.on_cpu(gpu_fallback.SPEECH)
         return fell_back or config.torch_device(self._runtime) == "cpu"
 
-    async def _ensure_loaded(self) -> None:
-        if self._loaded:
+    async def _check_hardware(self) -> None:
+        if self.needs is None:
             return
+        if hardware.card() is None:
+            await aio.run_io(hardware.look)
+        if not self.needs.met():
+            said = t("backends.needs_card", model=self.label, card_gb=self.needs.card_gb)
+            raise EngineError("not_ready", said, reason=worker_kit.NO_CARD if worker_kit.gpu_only() else None)
+
+    async def _ensure_loaded(self) -> None:
+        async with self._loading:
+            if not self._loaded:
+                await self._load_model()
+
+    async def _load_model(self) -> None:
+        await self._check_hardware()
         for other in _ALL:  # one of these models at a time: two of them do not fit beside OmniVoice on 12 GB
             if other is not self and other._client is not None and other._client.alive() and not other._client.busy():
                 await other._client.stop()
                 other._loaded = False
         t0 = time.time()
-        self.last_load = await self._call("load", {}, timeout=LOAD_TIMEOUT_S)
+        self.last_load = await self._call("load", {}, timeout=self.load_timeout)
         self._loaded = True
         if self._status != "paused":
             self._status = "ready"
@@ -275,24 +308,28 @@ class WorkerBackend(CardBackend):
         lang = (lang or "").lower()
         self._check_ready(lang, params)
         await self._ensure_loaded()
+        timing = TIMING.get()
+        timing.model_ready()
         prompt = await self._prompt(reference, lang, params)
         style = self.styles.get(params.style or "")
         t0 = time.time()
-        res = await self._call(
-            "synth",
-            {
-                "text": marks.sounds(text, {}),
-                "lang": lang,
-                "out": params.out_path,
-                **prompt,
-                **({"style": style} if style else {}),
-                **({"timbre": params.timbre} if params.timbre else {}),
-                **({} if params.auto_stress else {"auto_stress": False}),
-                "quality": params.quality,
-                "expressiveness": params.temperature,
-            },
-            **self._limits(),
-        )
+        with timing.request(self.at_once) as answer:
+            res = await self._call(
+                "synth",
+                {
+                    "text": marks.sounds(text, {}),
+                    "lang": lang,
+                    "out": params.out_path,
+                    **prompt,
+                    **({"style": style} if style else {}),
+                    **({"timbre": params.timbre} if params.timbre else {}),
+                    **({} if params.auto_stress else {"auto_stress": False}),
+                    "quality": params.quality,
+                    "expressiveness": params.temperature,
+                },
+                **self._limits(),
+            )
+            answer.update(res)
         out = str(res.get("out") or params.out_path)
         if abs(float(params.duration_factor or 1.0) - 1.0) > 0.01:
             await aio.run_io(_stretch, out, 1.0 / float(params.duration_factor))
@@ -476,6 +513,80 @@ DOTS_LANGS = frozenset(
     ]
 )
 
+ZONOS_SMALL_LANGS = frozenset(
+    [
+        "ar",
+        "as",
+        "ba",
+        "be",
+        "bg",
+        "bn",
+        "bs",
+        "ca",
+        "cs",
+        "cy",
+        "da",
+        "de",
+        "el",
+        "en",
+        "es",
+        "et",
+        "eu",
+        "fa",
+        "fi",
+        "fr",
+        "gl",
+        "gu",
+        "he",
+        "hi",
+        "hr",
+        "hu",
+        "id",
+        "is",
+        "it",
+        "ja",
+        "ka",
+        "kk",
+        "km",
+        "kn",
+        "ko",
+        "lo",
+        "lt",
+        "lv",
+        "mk",
+        "ml",
+        "mn",
+        "mr",
+        "ms",
+        "mt",
+        "my",
+        "ne",
+        "nl",
+        "no",
+        "or",
+        "pa",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sk",
+        "sl",
+        "sr",
+        "sv",
+        "sw",
+        "ta",
+        "te",
+        "th",
+        "tl",
+        "tr",
+        "uk",
+        "ur",
+        "uz",
+        "vi",
+        "yue",
+        "zh",
+    ]
+)
 QWEN_LANGS = frozenset({"de", "en", "es", "fr", "it", "ja", "ko", "pt", "ru", "zh"})
 
 _ALL: list[WorkerBackend] = []
@@ -528,4 +639,33 @@ QWEN = WorkerBackend(
     transcript=True,
     designs=True,
 )
-_ALL += [VOXCPM, CHATTERBOX, ZONOS, DOTS, QWEN]
+ZONOS_SMALL = WorkerBackend(
+    "zonos_small",
+    "ZONOS3-Small",
+    ZONOS_SMALL_LANGS,
+    tuple(
+        f"zonos3/{name}"
+        for name in (
+            "config.json",
+            "manifest.json",
+            "tokenizer.json",
+            "lm_dense.safetensors",
+            "codec_decoder.safetensors",
+            "codec_encoder.safetensors",
+            "refcomp.safetensors",
+            "teacher.safetensors",
+            "wave_encoder.safetensors",
+        )
+    ),
+    transcript=False,
+    # Zyphra's figures: 16 streams on an H100 with 80 GB; its GPU code is built for compute capability 9.0 only.
+    needs=hardware.Needs(os="linux", card_gb=40, disk_gb=69, capability="9"),
+    at_once=16,
+    measured=False,
+    load_timeout=1800.0,  # its first start compiles its GPU code
+)
+_ALL += [VOXCPM, CHATTERBOX, ZONOS, DOTS, QWEN, ZONOS_SMALL]
+
+
+def models() -> tuple[WorkerBackend, ...]:
+    return tuple(_ALL)

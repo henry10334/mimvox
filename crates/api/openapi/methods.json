@@ -66,7 +66,7 @@
     {
       "name": "book.cancel",
       "summary": "Cancel a book",
-      "description": "Stops a running book (book.error with code cancelled follows) or marks a paused one cancelled, dropping the unfinished chapter's progress. Waits for a book.reread of the book to end. Finished chapter files stay. Stopped while it finds who speaks, the speech models load again after it, and book.resume can answer not_ready (reason loading) until the models event says they are done.",
+      "description": "Stops a running book (book.error with code cancelled follows) or marks a paused one cancelled, dropping the unfinished chapter's progress. Waits for a book.reread or book.take of the book to end. Finished chapter files stay. Stopped while it finds who speaks, the speech models load again after it, and book.resume can answer not_ready (reason loading) until the models event says they are done.",
       "job": false,
       "events": [
         "book.error"
@@ -340,7 +340,7 @@
     {
       "name": "book.delete",
       "summary": "Forget a book project",
-      "description": "Forgets the project (texts, progress, segment timing); the output files stay. busy while it is being read; waits for a book.reread of the book to end.",
+      "description": "Forgets the project (texts, progress, segment timing); the output files stay. busy while it is being read; waits for a book.reread or book.take of the book to end.",
       "job": false,
       "params": {
         "type": "object",
@@ -437,6 +437,13 @@
                 "description": "Voice id"
               }
             }
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice model of the book's settings; auto: the engine chooses"
           },
           "status": {
             "type": "string",
@@ -617,7 +624,7 @@
               },
               "model": {
                 "type": "string",
-                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen)"
+                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)"
               },
               "expressiveness": {
                 "type": "number",
@@ -888,6 +895,13 @@
                       "description": "Voice id"
                     }
                   }
+                },
+                "model": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Voice model of the book's settings; auto: the engine chooses"
                 },
                 "status": {
                   "type": "string",
@@ -1314,6 +1328,13 @@
               }
             }
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice model of the book's settings; auto: the engine chooses"
+          },
           "status": {
             "type": "string",
             "description": "Book status",
@@ -1493,7 +1514,7 @@
               },
               "model": {
                 "type": "string",
-                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen)"
+                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)"
               },
               "expressiveness": {
                 "type": "number",
@@ -1902,6 +1923,13 @@
               }
             }
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice model of the book's settings; auto: the engine chooses"
+          },
           "status": {
             "type": "string",
             "description": "Book status",
@@ -2081,7 +2109,7 @@
               },
               "model": {
                 "type": "string",
-                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen)"
+                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)"
               },
               "expressiveness": {
                 "type": "number",
@@ -2285,7 +2313,7 @@
     {
       "name": "book.settings",
       "summary": "Change a book's settings",
-      "description": "Sets voice_id, voices, cast, m4b, read_titles, exact_stress, normox or readings for what the book reads from now on, also while it is read, except that readings given then are used only after a pause; an M4B ticked then is made when the reading ends. In Commercial mode a voice for non-commercial use is bad_request with reason personal_voice, and one whose origin is not known with reason voice_origin_unknown and its id as detail: answer with voices.rename and designed_by.",
+      "description": "Sets skip, voice_id, voices, cast, m4b, read_titles, exact_stress, normox or readings for what the book reads from now on, also while it is read, except that readings and skip given then are used only after a pause; an M4B ticked then is made when the reading ends. In Commercial mode a voice for non-commercial use is bad_request with reason personal_voice, and one whose origin is not known with reason voice_origin_unknown and its id as detail: answer with voices.rename and designed_by.",
       "job": false,
       "events": [],
       "params": {
@@ -2297,6 +2325,14 @@
           "id": {
             "type": "string",
             "description": "Book id"
+          },
+          "skip": {
+            "type": "array",
+            "description": "As for book.resume; it changes nothing in a reading that runs",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "voice_id": {
             "type": "string",
@@ -2834,7 +2870,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen)",
+            "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)",
             "default": "auto"
           },
           "voices": {
@@ -3019,6 +3055,495 @@
       }
     },
     {
+      "name": "book.take",
+      "summary": "Take a finished chapter file into a book",
+      "description": "Copies a chapter file that another engine made under a licence into the book's folder and marks that chapter done; what was read of it is dropped. The same file again changes nothing. bad_request with reason chapter_done when another file made it already, other_format for a file that is not in the book's output_format, personal_file for a file without a licence in its tag, personal_book for a book started in Personal mode; busy while the book is read. After the last chapter that is not left out by skip the book is done, or paused with m4b set: book.resume then makes the M4B.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "chapter": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "Chapter title"
+              },
+              "text": {
+                "type": "string",
+                "description": "Chapter text"
+              },
+              "number": {
+                "type": "integer",
+                "description": "The chapter's place in the source, for its file name"
+              }
+            },
+            "required": [
+              "title",
+              "text"
+            ],
+            "description": "The chapter, found in the book by its text; added when the book lacks it"
+          },
+          "path": {
+            "type": "string",
+            "description": "The chapter's audio file; it is copied"
+          }
+        },
+        "required": [
+          "id",
+          "chapter",
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "description": "A book summary plus its settings and chapter list",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "title": {
+            "type": "string",
+            "description": "Book title"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source file the text came from"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source format"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Voice that reads the book"
+          },
+          "voices": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Voices of the men's and the women's lines; null: the narrator",
+            "properties": {
+              "men": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id"
+              },
+              "women": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id"
+              }
+            }
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice model of the book's settings; auto: the engine chooses"
+          },
+          "status": {
+            "type": "string",
+            "description": "Book status",
+            "enum": [
+              "new",
+              "running",
+              "paused",
+              "done",
+              "error",
+              "cancelled"
+            ]
+          },
+          "interrupted": {
+            "type": "boolean",
+            "description": "True for a book recorded as running whose job is not running in this engine (reported paused)"
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Job id while it is read, else null"
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "Chapters to read, those read included; without the ones left out by skip of book.resume"
+          },
+          "chapters_done": {
+            "type": "integer",
+            "description": "Chapters finished"
+          },
+          "current": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Index of the current chapter"
+          },
+          "place": {
+            "type": "integer",
+            "description": "Which of the chapters to read the current one is, from 1"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Output folder of the chapter files"
+          },
+          "m4b": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the M4B audiobook, when made"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "Format of the chapter files",
+            "enum": [
+              "wav",
+              "mp3",
+              "flac",
+              "ogg",
+              "opus",
+              "m4a",
+              "aiff"
+            ]
+          },
+          "words": {
+            "type": "integer",
+            "description": "Words in the book"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's own name for the project"
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The licence the book was started under, as in MVX-0427193; null in Personal mode. The book goes on only in the mode it was started in"
+          },
+          "created": {
+            "type": "number",
+            "description": "Creation time (unix seconds)"
+          },
+          "updated": {
+            "type": "number",
+            "description": "Last change (unix seconds)"
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Last error, or null",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Error code"
+              },
+              "message": {
+                "type": "string",
+                "description": "Message"
+              }
+            }
+          },
+          "percent": {
+            "type": "number",
+            "description": "Progress by characters (0-100)"
+          },
+          "audio_s": {
+            "type": "number",
+            "description": "Audio made so far, seconds"
+          },
+          "elapsed_s": {
+            "type": "number",
+            "description": "Generation time over all sessions, seconds"
+          },
+          "rtf": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "elapsed_s / audio_s"
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Seconds of audio made in a second now: the sum of what the computers that work on the book add; null while the book is not read and until one of them has made a segment"
+          },
+          "eta_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Time left at the speed of the computers that work on the book; null until one of them has made a segment"
+          },
+          "est_audio_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The whole book's length extrapolated, seconds"
+          },
+          "chars": {
+            "type": "integer",
+            "description": "Characters in the book"
+          },
+          "chars_done": {
+            "type": "integer",
+            "description": "Characters read so far"
+          },
+          "settings": {
+            "type": "object",
+            "description": "The settings the book is read with, as in book.start",
+            "properties": {
+              "voice_id": {
+                "type": "string",
+                "description": "Voice that reads the book"
+              },
+              "language": {
+                "type": "string",
+                "description": "Language code of the text"
+              },
+              "exact_stress": {
+                "type": "boolean",
+                "description": "false speaks Ukrainian with OmniVoice even when HolosTTS is installed"
+              },
+              "normox": {
+                "type": "boolean",
+                "description": "Whether Normox writes numbers as words before they are spoken"
+              },
+              "model": {
+                "type": "string",
+                "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)"
+              },
+              "expressiveness": {
+                "type": "number",
+                "description": "Sampling freedom (0.1-1.5)",
+                "minimum": 0.1,
+                "maximum": 1.5
+              },
+              "voice_match": {
+                "type": "number",
+                "description": "RVC index rate (0-1); 0 skips RVC",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "speed": {
+                "type": "number",
+                "description": "Speaking speed (0.8-1.3), clamped",
+                "minimum": 0.8,
+                "maximum": 1.3
+              },
+              "quality": {
+                "type": "string",
+                "description": "best (32 decoding steps) or fast (16 steps)",
+                "enum": [
+                  "best",
+                  "fast"
+                ]
+              },
+              "accent": {
+                "type": "string",
+                "description": "own (the voice's reference) or native-us (a native US speaker, converted to the voice's timbre); applies to English speech",
+                "enum": [
+                  "own",
+                  "native-us"
+                ]
+              },
+              "native_voice": {
+                "type": "string",
+                "description": "Native speaker for native-us: auto picks by pitch",
+                "enum": [
+                  "auto",
+                  "male",
+                  "female"
+                ]
+              },
+              "output_format": {
+                "type": "string",
+                "description": "Format of the saved result",
+                "enum": [
+                  "wav",
+                  "mp3",
+                  "flac",
+                  "ogg",
+                  "opus",
+                  "m4a",
+                  "aiff"
+                ]
+              },
+              "m4b": {
+                "type": "boolean",
+                "description": "Also make one M4B audiobook with chapter marks"
+              },
+              "read_titles": {
+                "type": "boolean",
+                "description": "Read each chapter title aloud first"
+              },
+              "voices": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Voices of the men's and the women's lines; null: the narrator",
+                "properties": {
+                  "men": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Voice id"
+                  },
+                  "women": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Voice id"
+                  }
+                }
+              },
+              "cast": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "fast",
+                  "careful",
+                  null
+                ],
+                "description": "How the speakers are found; null when one voice reads everything"
+              }
+            }
+          },
+          "chapter_list": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "description": "Chapter index"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "number": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The chapter's place in the source; null where it is not known"
+                },
+                "plays": {
+                  "type": "integer",
+                  "description": "The chapter's position in the M4B, from 1"
+                },
+                "words": {
+                  "type": "integer",
+                  "description": "Words"
+                },
+                "chars": {
+                  "type": "integer",
+                  "description": "Characters"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Chapter status",
+                  "enum": [
+                    "waiting",
+                    "partial",
+                    "done"
+                  ]
+                },
+                "skipped": {
+                  "type": "boolean",
+                  "description": "Left out for now by skip of book.resume"
+                },
+                "segment": {
+                  "type": "integer",
+                  "description": "Segments done"
+                },
+                "segments": {
+                  "type": "integer",
+                  "description": "Segments in the chapter"
+                },
+                "audio_s": {
+                  "type": "number",
+                  "description": "Audio made, seconds"
+                },
+                "elapsed_s": {
+                  "type": "number",
+                  "description": "Generation time, seconds"
+                },
+                "rtf": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Real-time factor"
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Chapter file"
+                },
+                "segments_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Segment timing file; null until done and for chapters finished before the engine wrote one"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text (only with text: true)"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "chapter_list"
+        ]
+      }
+    },
+    {
       "name": "components.set",
       "summary": "Turn an installed component on or off",
       "description": "Turns an installed optional part on or off in components.json; it takes effect when the engine starts again, so the app restarts it. speech and the last voice-cloning model that is on cannot be turned off (bad_request).",
@@ -3045,6 +3570,7 @@
               "zonos",
               "dots",
               "qwen",
+              "zonos_small",
               "cast"
             ]
           },
@@ -4355,7 +4881,7 @@
           },
           "components": {
             "type": "array",
-            "description": "Installed runtime parts that are not turned off: speech (the engine and Whisper), omnivoice, voxcpm, chatterbox, zonos, dots and qwen (voice-cloning models), training (RVC: Train, voice match, Convert voice), translation (Hy-MT3 1.8B), better_translation (Hy-MT3 7B), native_accent (Chatterbox's voice converter), music_removal (Mel-Band RoFormer), better_noise_removal (Inworld Voice Isolator), ukrainian (HolosTTS) and cast (Character voices)",
+            "description": "Installed runtime parts that are not turned off: speech (the engine and Whisper), omnivoice, voxcpm, chatterbox, zonos, dots, qwen and zonos_small (voice-cloning models), training (RVC: Train, voice match, Convert voice), translation (Hy-MT3 1.8B), better_translation (Hy-MT3 7B), native_accent (Chatterbox's voice converter), music_removal (Mel-Band RoFormer), better_noise_removal (Inworld Voice Isolator), ukrainian (HolosTTS) and cast (Character voices)",
             "items": {
               "type": "string",
               "description": "Component",
@@ -4376,6 +4902,7 @@
                 "zonos",
                 "dots",
                 "qwen",
+                "zonos_small",
                 "cast"
               ]
             }
@@ -4402,6 +4929,7 @@
                 "zonos",
                 "dots",
                 "qwen",
+                "zonos_small",
                 "cast"
               ]
             }
@@ -4434,7 +4962,8 @@
                     "chatterbox",
                     "zonos",
                     "dots",
-                    "qwen"
+                    "qwen",
+                    "zonos_small"
                   ]
                 },
                 "name": {
@@ -4551,7 +5080,8 @@
                     "chatterbox",
                     "zonos",
                     "dots",
-                    "qwen"
+                    "qwen",
+                    "zonos_small"
                   ]
                 },
                 "name": {
@@ -4652,6 +5182,94 @@
               ]
             }
           },
+          "speech_models_missing": {
+            "type": "array",
+            "description": "Voice-cloning models Mimvox knows that are not installed here; one that was turned off is installed",
+            "items": {
+              "type": "object",
+              "description": "A voice-cloning model that is not installed",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Model id, as setup names it",
+                  "enum": [
+                    "voxcpm",
+                    "chatterbox",
+                    "zonos",
+                    "dots",
+                    "qwen",
+                    "zonos_small"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name"
+                },
+                "languages": {
+                  "type": "array",
+                  "description": "ISO 639-1 codes it speaks",
+                  "items": {
+                    "type": "string",
+                    "description": "ISO 639-1 code"
+                  }
+                },
+                "styles": {
+                  "type": "array",
+                  "description": "The style marks it reads",
+                  "items": {
+                    "type": "string",
+                    "description": "Style mark"
+                  }
+                },
+                "copies_accent": {
+                  "type": "boolean",
+                  "description": "It reads another language with the accent of the voice's clip"
+                },
+                "needs": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "The computer it needs, by its maker's figures; null when setup installs it anywhere",
+                  "properties": {
+                    "os": {
+                      "type": "string",
+                      "description": "Operating system",
+                      "enum": [
+                        "linux"
+                      ]
+                    },
+                    "card_gb": {
+                      "type": "number",
+                      "description": "Memory of the NVIDIA graphics card in GB, at the lower precision"
+                    },
+                    "disk_gb": {
+                      "type": "number",
+                      "description": "Disk space in GB"
+                    }
+                  },
+                  "required": [
+                    "os",
+                    "card_gb",
+                    "disk_gb"
+                  ]
+                },
+                "fits": {
+                  "type": "boolean",
+                  "description": "This computer has what it needs"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "languages",
+                "styles",
+                "copies_accent",
+                "needs",
+                "fits"
+              ]
+            }
+          },
           "clip_languages": {
             "type": "array",
             "description": "The languages voices.make_reference makes a clip in once dots.tts is installed",
@@ -4687,6 +5305,7 @@
           "speech_models",
           "components_blocked",
           "speech_models_blocked",
+          "speech_models_missing",
           "commercial",
           "licence"
         ]
@@ -5569,6 +6188,11 @@
             ],
             "default": "bottom"
           },
+          "max_video_bytes": {
+            "type": "integer",
+            "description": "With burned subtitles: lower the picture's bit rate so that the video fits into this many bytes. A video too long for an acceptable picture is bad_request with reason too_large before the work starts. Without it the picture has the same quality at any size",
+            "minimum": 1
+          },
           "timing": {
             "type": "string",
             "description": "keep fits clips into the original timing; natural speaks at the user's pace",
@@ -5580,7 +6204,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen) that speaks target_language",
+            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small) that speaks target_language",
             "default": "auto"
           },
           "normox": {
@@ -5995,7 +6619,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen) that speaks the language (respeak)",
+            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small) that speaks the language (respeak)",
             "default": "auto"
           },
           "normox": {
@@ -7141,7 +7765,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen)",
+            "description": "Voice-cloning model: auto (the installed model that speaks the language most clearly, by our measurements, and the faster one of equals; Ukrainian with exact_stress is read by HolosTTS when installed), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox, zonos, dots, qwen, zonos_small)",
             "default": "auto"
           }
         },
@@ -7199,6 +7823,7 @@
               "zonos",
               "dots",
               "qwen",
+              "zonos_small",
               "holos"
             ]
           },
@@ -12478,6 +13103,7 @@
               "zonos",
               "dots",
               "qwen",
+              "zonos_small",
               "holos"
             ]
           },
@@ -12753,6 +13379,10 @@
               }
             }
           },
+          "chapters_left": {
+            "type": "integer",
+            "description": "How many chapters of the book are still to be read, without those left out by skip"
+          },
           "percent": {
             "type": "number",
             "description": "Progress by characters (0-100)"
@@ -12850,6 +13480,10 @@
           "session_audio_s": {
             "type": "number",
             "description": "Audio made this session"
+          },
+          "timing": {
+            "type": "object",
+            "description": "Where the time of this session went, for the log of a computer that works for others. In it again has quality, empty and too_long, each {times, needed, seconds}: the takes made again, how many of them were asked for (a model that takes several blocks at once makes some ahead, before the block is judged) and their time. With such a model seconds is the sum of the takes' own work, request and conversion without the wait for a turn; takes overlap, so it can be more than the time that passed. conversions is {times, seconds, at_once, short, allowed, waited, held}: how often speech got the sound of the voice, the sum of the seconds of each, which overlap too, the most at once, how many ran out of memory beside others and were made again alone (each conversion counts, so four under way at one shortage can count as 4), how many may run at once at the end, and the sums of the seconds conversions waited for a turn and held one. held is more than seconds by the converter's start as far as it was not over, its answers, tries that failed and, after a shortage, the wait to be alone. The last three are 0 for a trained voice, whose converter takes no turns"
           },
           "percent": {
             "type": "number",
@@ -13022,6 +13656,13 @@
                 "description": "Voice id"
               }
             }
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voice model of the book's settings; auto: the engine chooses"
           },
           "status": {
             "type": "string",
@@ -14242,18 +14883,21 @@
     {
       "name": "queue.waiting",
       "job": true,
-      "description": "Sent by the API server when a job sent with queue has to wait for its turn, and again when the engine ended during the job, which then starts from the beginning, and when it begins to wait for the commercial licence (with reason) or no longer does (without); job is its queue-N id, which its events keep to the end.",
+      "description": "Sent by the API server when a job sent with queue has to wait for its turn, and again when the engine ended during the job, which then starts from the beginning, and when it begins to wait for the commercial licence or for the cloud, which reads its book for the app (with reason) or no longer does (without); job is its queue-N id, which its events keep to the end.",
       "data": {
         "type": "object",
         "properties": {
           "ahead": {
             "type": "integer",
-            "description": "Jobs before it in the queue, the one that runs included, those that wait for the licence not"
+            "description": "Jobs before it in the queue, the one that runs included, those that wait for the licence or the cloud not"
           },
           "reason": {
             "type": "string",
-            "const": "licence",
-            "description": "The job was sent in Commercial mode, and the licence is not active now: it is made once Commercial mode is on again"
+            "enum": [
+              "licence",
+              "cloud"
+            ],
+            "description": "licence: the job was sent in Commercial mode, and the licence is not active now; it is made once Commercial mode is on again. cloud: the cloud, which is not open yet, reads that book for the app; it is made once that has ended"
           },
           "message": {
             "type": "string",

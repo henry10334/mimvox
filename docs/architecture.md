@@ -98,7 +98,8 @@ flowchart LR
   PyTorch GPU allocator at what it holds plus what the card has free (`worker_kit.gpu_fence`): on Windows the NVIDIA
   driver would otherwise move an overflow into system RAM until the whole system runs out. An op that does not fit
   fails with `no_vram`; the engine asks the idle workers to drop their models, then stops them, and retries
-  (`workerproc.make_room`, `stop_idle`); a model that still does not fit moves to the processor. When RAM runs short is
+  (`workerproc.make_room`, `stop_idle`); a model that still does not fit moves to the processor
+  (not in the cloud, see [below](#a-cloud-job-uses-only-the-graphics-card)). When RAM runs short is
   the operating system's call (`memguard.py`). Linux: a watcher thread stops the largest worker while the kernel
   reports memory pressure (30 % of the last second with some task waiting for memory, from `/proc/pressure/memory`),
   the system reads memory back from disk in that second (`pgmajfault` in `/proc/vmstat`) and Mimvox's workers grow; the engine starts itself again in its own systemd scope with no swap and
@@ -118,10 +119,27 @@ flowchart LR
   window draws nothing and wakes for nothing (`crates/desktop/src/ui/events.rs`). The one exception is an open book the
   engine could not give: `book.get` is asked again after 2 s, 2 s, and then every 30 s until it answers.
 
+### A cloud job uses only the graphics card
+
+The program that runs cloud jobs on rented machines, the cloud worker, is not part of this repository. It sets
+`MIMVOX_GPU_ONLY=1`, as the processor would take hours of a machine that is paid for its graphics card. With it the
+engine fails a job that would go to the processor at once, with `not_ready` and the reason `gpu_unavailable`. Without it
+nothing changes. It covers:
+
+- the voice models, native accent and a clip's transcript (`worker_kit.pick_device`, `gpu_fallback.refuse_processor`),
+  and speech recognition and separation (`speech_worker.place`): no card, or one that stays full after the other workers
+  gave up theirs;
+- llama.cpp, which without a card uses the processor and says nothing: it is started with `--device CUDA0`;
+- Applio, which does the same: a training first asks the RVC worker which device it chose, and ends when Applio prints
+  that it trains on the processor, or that the card failed at a recording's pitch. A recording too short for the pitch
+  model fails with the same words but another error, and is no reason to end.
+
+Small models that run on the processor by design (DPDFNet2, the watermark, the voice index) stay there.
+
 ## Engine internals (event-driven)
 
 The engine does not poll: no `while True`, no "check every N ms". The one exception is `_alone` in `book.py`, a short
-sleep loop in which `book.cancel` and `book.delete` wait for a chapter that is being reread. Everything else is driven by events on
+sleep loop in which `book.cancel` and `book.delete` wait for a chapter that is being reread or taken. Everything else is driven by events on
 **one asyncio event loop** (`server.py`, helpers in `aio.py`).
 
 | Piece | How it works |
@@ -241,12 +259,17 @@ SynthParams(out_path, temperature=0.8, quality="best", duration_factor=1.0, firs
   the stress is decided by the text front-end, not guessed by the model. Its worker runs with the interpreter of its
   own environment (`runtime/holos/.venv`): patriotyk's fork of `ukrainian-word-stress` has the name of the lang-uk
   package in the engine venv. Not installed, failed or paused, it is skipped and OmniVoice speaks Ukrainian.
-- VoxCPM2, Chatterbox, ZONOS3-Mini, dots.tts and Qwen3-TTS (`backends/clone.py`, the optional `voxcpm`, `chatterbox`,
-  `zonos`, `dots` and `qwen` components) are registered after OmniVoice, so `model: "auto"` reaches them only for a language OmniVoice does
+- VoxCPM2, Chatterbox, ZONOS3-Mini, dots.tts, Qwen3-TTS and ZONOS3-Small (`backends/clone.py`, the optional `voxcpm`,
+  `chatterbox`, `zonos`, `dots`, `qwen` and `zonos_small` components) are registered after OmniVoice, so `model: "auto"` reaches them only for a language OmniVoice does
   not speak; a request names one with `model`. Each has its own environment (`runtime/<id>/.venv`: Chatterbox pins
   transformers 5.2, Qwen3-TTS 4.57, dots.tts needs packages of its own) and a worker that loads on first use. Only one of them is loaded at a time, and when the card is still short after `make_room`
   (`no_vram`), `workerproc.stop_idle` ends the idle workers: a released model still leaves its process's CUDA
   context and allocator cache (2.2 GB for OmniVoice's worker).
+- A backend says how many blocks it takes together (`at_once`; 16 for ZONOS3-Small, 1 for the others), what computer it
+  needs (`needs`: refused elsewhere, and never on the processor) and whether Mimvox measured it (`measured`: `auto` takes
+  no other). With `at_once` above 1 `lanes.py` starts that many blocks of a job and keeps their order. Each is
+  converted before its turn comes, `zsvc.AT_ONCE` of them at once by a process of the converter's own (RVC takes one at a
+  time), and one that the judge of a book will likely refuse is made again meanwhile; the mark takes one at a time. Such a model gets no help from receivers.
 - Another backend is a module in `backends/` with a `TtsBackend` subclass, registered in `backends._builtin()`.
   In-process GPU work goes through `aio.run_gpu`, a model in another process behind a `workerproc.WorkerClient`, CPU
   work through `aio.run_io`;
@@ -349,7 +372,7 @@ the speaker, about four times faster and needs less than half the memory
 - Its text front-end (`omnivoice_text.py`, `omnivoice_numbers.py` and `omnivoice_czech.py`, also used by HolosTTS) spells out numbers, units and abbreviations
   (Ukrainian with cases and agreement) and Roman numerals after a chapter word, after a name (*Henry VIII*), alone on a
   line and, in Ukrainian, anywhere (Cyrillic І, Х, С count as I, X, C there), and passes the user's stress marks (`+` or an acute, in Ukrainian, Russian and Belarusian) as an
-  upper-case vowel, or an acute for Chatterbox, HolosTTS and ZONOS3-Mini (`omnivoice_stress.py`; dictionary stress for unmarked Ukrainian words is there but off by default).
+  upper-case vowel, or an acute for Chatterbox, HolosTTS, ZONOS3-Mini and ZONOS3-Small (`omnivoice_stress.py`; dictionary stress for unmarked Ukrainian words is there but off by default).
 - The RVC index rate is capped at 0.3 for languages other than the one the voice was recorded in (`rvc.index_rate_for`):
   the index holds only sounds of the recorded language and garbles others at full rate.
 - The seam is `backends/__init__.py` (`TtsBackend`); another model would be one more module registered there.
@@ -432,7 +455,9 @@ The engine owns the data folder; the app reads only the files the engine names. 
 
 The runtime (the two Python environments, the Applio checkout, the models) is created by setup under `runtime/` and
 described by `runtime.toml`. The engine looks for the models of `modelfiles.py` under `<data>/runtime` first, then under
-the runtime folder of `runtime.toml`, where it writes nothing:
+the runtime folder of `runtime.toml`, where it writes nothing; with `MIMVOX_NO_DOWNLOADS=1`, which the cloud worker sets,
+a missing Whisper or Normox model is an error instead of a download. `MIMVOX_INDEX_DIR` names another folder for the
+copies that the RVC worker makes of voice indexes; without it they are in `<applio>/logs/_mimvox_index`:
 
 ```toml
 [python]

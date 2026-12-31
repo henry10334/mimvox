@@ -1,10 +1,11 @@
 import io
 import json
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
-from mimvox_engine import worker_kit
+from mimvox_engine import worker_kit, workerproc
 
 
 class Api:
@@ -122,6 +123,19 @@ def test_the_fence_and_the_cache_release_use_the_card_of_this_torch(monkeypatch,
     assert api.emptied == 1
 
 
+def test_the_fence_counts_memory_another_op_gives_back_meanwhile(monkeypatch):
+    torch, held = fake_torch("cuda"), [5 * 2**30]
+    monkeypatch.setitem(sys.modules, "torch", torch)
+
+    def mem_get_info():
+        held[0] = 1 * 2**30
+        return 4 * 2**30, 12 * 2**30
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", mem_get_info)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: held[0])
+    assert worker_kit.gpu_fence(start=True) == 9.0
+
+
 @pytest.mark.parametrize(
     ("machine", "integrated", "available_gb", "cap_gb"),
     [
@@ -229,3 +243,49 @@ def test_an_op_that_runs_out_of_commit_answers_no_memory(monkeypatch):
     worker_kit.Worker("speech", io.StringIO(), sent, {"load": load})._run_op({"id": 1, "op": "load"})
     reply = json.loads(sent.getvalue())
     assert (reply["code"], reply["reason"]) == ("no_memory", "no_ram")
+
+
+def test_the_copies_of_an_index_go_where_the_variable_says(tmp_path, monkeypatch):
+    monkeypatch.delenv("MIMVOX_INDEX_DIR", raising=False)
+    assert worker_kit.index_dir(tmp_path) == tmp_path / "logs" / "_mimvox_index"
+    monkeypatch.setenv("MIMVOX_INDEX_DIR", "")
+    assert worker_kit.index_dir(tmp_path) == tmp_path / "logs" / "_mimvox_index"
+    monkeypatch.setenv("MIMVOX_INDEX_DIR", str(tmp_path / "own"))
+    assert worker_kit.index_dir(tmp_path) == tmp_path / "own"
+
+
+@pytest.mark.parametrize(
+    ("prefix", "writes_none", "options"),
+    [
+        ("/data/cache/pycache", False, ["-I", "-X", "pycache_prefix=/data/cache/pycache"]),
+        ("/data/cache/pycache", True, ["-I", "-X", "pycache_prefix=/data/cache/pycache"]),
+        (None, False, ["-I"]),
+        (None, True, ["-I", "-B"]),
+    ],
+)
+def test_a_worker_keeps_its_bytecode_where_the_engine_does(monkeypatch, prefix, writes_none, options):
+    monkeypatch.setattr(sys, "pycache_prefix", prefix)
+    monkeypatch.setattr(sys, "dont_write_bytecode", writes_none)
+    assert workerproc.isolated() == options
+
+
+def test_the_cache_is_released_once_no_op_runs(monkeypatch):
+    torch = fake_torch("cuda")
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    begun, may_end = threading.Event(), threading.Event()
+
+    def long(_req):
+        begun.set()
+        assert may_end.wait(10)
+
+    worker = worker_kit.Worker("t", io.BytesIO(), io.StringIO(), {"long": long, "short": lambda _req: {}}, threads=2)
+    thread = threading.Thread(target=worker._run_op, args=({"id": 1, "op": "long"},))
+    thread.start()
+    assert begun.wait(10)
+    worker._run_op({"id": 2, "op": "short"})
+    assert torch.cuda.emptied == 0
+    may_end.set()
+    thread.join()
+    assert torch.cuda.emptied == 1
+    worker._run_op({"id": 3, "op": "short"})
+    assert torch.cuda.emptied == 2
